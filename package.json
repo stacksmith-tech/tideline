@@ -1,0 +1,31 @@
+{
+  "name": "tideline",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local-first cash-flow and what-if simulator backed by in-browser SQLite.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "postinstall": "node -e \"const fs=require('fs');const path=require('path');const src=path.join('node_modules','sql.js','dist','sql-wasm.wasm');if(fs.existsSync(src)){fs.mkdirSync('public',{recursive:true});fs.copyFileSync(src,path.join('public','sql-wasm.wasm'));}\""
+  },
+  "dependencies": {
+    "lucide-react": "^0.487.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "sql.js": "^1.13.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.17",
+    "@types/react": "^19.0.12",
+    "@types/react-dom": "^19.0.4",
+    "@types/sql.js": "^1.4.9",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.17",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.3",
+    "vitest": "^3.1.1"
+  }
+}
