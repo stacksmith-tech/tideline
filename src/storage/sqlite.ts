@@ -145,6 +145,16 @@ CREATE TABLE IF NOT EXISTS price_hikes (
   detected_date TEXT NOT NULL,
   annualized_impact REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS saved_plans (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  color TEXT NOT NULL,
+  enabled_what_if_ids TEXT NOT NULL,
+  amount_overrides TEXT,
+  weekly_variable_spend REAL,
+  created_at TEXT NOT NULL
+);
 `;
 
 /**

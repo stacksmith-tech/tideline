@@ -22,6 +22,9 @@ function buildRichState(): FullAppState {
       currency: 'USD',
       activePersona: 'alex',
       theme: 'dark',
+      weeklyVariableSpend: 165,
+      lastReconciledAt: '2026-04-01',
+      lastReconciledVariance: -25.5,
     },
     transactions: [
       {
@@ -94,6 +97,24 @@ function buildRichState(): FullAppState {
         deltaPercent: 25.02,
         detectedDate: '2026-03-29',
         annualizedImpact: 48.0,
+      },
+    ],
+    savedPlans: [
+      {
+        id: 'sp-1',
+        name: 'Plan A: Stay + Trip',
+        color: '#0d9488',
+        enabledWhatIfIds: ['wi-1'],
+        amountOverrides: { 'wi-1': -700 },
+        weeklyVariableSpend: 150,
+        createdAt: '2026-04-01T12:00:00.000Z',
+      },
+      {
+        id: 'sp-2',
+        name: 'Plan B: Debt Focus',
+        color: '#e11d48',
+        enabledWhatIfIds: ['wi-2'],
+        createdAt: '2026-04-01T12:10:00.000Z',
       },
     ],
   };
@@ -284,5 +305,34 @@ describe('Encrypted Backup Engine (PBKDF2-SHA256 + AES-256-GCM)', () => {
     expect(decrypted.transactions).toHaveLength(650);
     expect(decrypted.transactions[0]?.merchant).toBe('Café Montmartre 0');
     expect(decrypted.transactions[0]?.rawDescription).toContain('東京旅行 ✈️ €45');
+  });
+
+  it('imports legacy v1 encrypted backups that omit savedPlans and optional settings fields', async () => {
+    const rich = buildRichState();
+    const legacyState: FullAppState = {
+      settings: {
+        startingBalance: 1800,
+        balanceAsOfDate: '2026-03-01',
+        safetyBuffer: 500,
+        horizonDays: 90,
+        currency: 'USD',
+        activePersona: null,
+        theme: 'light',
+      },
+      transactions: rich.transactions,
+      recurringRules: rich.recurringRules,
+      whatIfItems: rich.whatIfItems,
+      priceHikes: rich.priceHikes,
+    };
+
+    const envelope = await encryptBackupState(legacyState, 'legacy-passphrase');
+    const store = createTideLineStore();
+    openStores.push(store);
+    await store.init();
+
+    const restored = await store.importEncryptedBackup(JSON.stringify(envelope), 'legacy-passphrase');
+    expect(restored.settings).toEqual(legacyState.settings);
+    expect(restored.transactions).toEqual(legacyState.transactions);
+    expect(restored.savedPlans).toEqual([]);
   });
 });

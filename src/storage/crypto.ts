@@ -14,6 +14,7 @@ import type {
   HorizonDays,
   PriceHikeAlert,
   RecurringRule,
+  SavedPlan,
   ThemeMode,
   Transaction,
   TransactionSource,
@@ -267,12 +268,15 @@ function validateSettings(raw: unknown): AppSettings {
     !VALID_HORIZONS.has(raw.horizonDays as HorizonDays) ||
     !isNonEmptyString(raw.currency) ||
     (raw.activePersona !== null && typeof raw.activePersona !== 'string') ||
-    !VALID_THEMES.has(raw.theme as ThemeMode)
+    !VALID_THEMES.has(raw.theme as ThemeMode) ||
+    (raw.weeklyVariableSpend !== undefined && !isFiniteNumber(raw.weeklyVariableSpend)) ||
+    (raw.lastReconciledAt !== undefined && !isNonEmptyString(raw.lastReconciledAt)) ||
+    (raw.lastReconciledVariance !== undefined && !isFiniteNumber(raw.lastReconciledVariance))
   ) {
     throw new Error('Invalid backup payload: malformed settings.');
   }
 
-  return {
+  const settings: AppSettings = {
     startingBalance: raw.startingBalance,
     balanceAsOfDate: raw.balanceAsOfDate,
     safetyBuffer: raw.safetyBuffer,
@@ -281,6 +285,16 @@ function validateSettings(raw: unknown): AppSettings {
     activePersona: raw.activePersona,
     theme: raw.theme as ThemeMode,
   };
+  if (raw.weeklyVariableSpend !== undefined) {
+    settings.weeklyVariableSpend = raw.weeklyVariableSpend;
+  }
+  if (raw.lastReconciledAt !== undefined) {
+    settings.lastReconciledAt = raw.lastReconciledAt;
+  }
+  if (raw.lastReconciledVariance !== undefined) {
+    settings.lastReconciledVariance = raw.lastReconciledVariance;
+  }
+  return settings;
 }
 
 function validateTransactions(raw: unknown): Transaction[] {
@@ -430,6 +444,57 @@ function validatePriceHikes(raw: unknown): PriceHikeAlert[] {
   });
 }
 
+function validateSavedPlans(raw: unknown): SavedPlan[] {
+  if (raw === undefined) {
+    return [];
+  }
+  if (!Array.isArray(raw)) {
+    throw new Error('Invalid backup payload: savedPlans must be an array.');
+  }
+  return raw.map((item, idx) => {
+    if (
+      !isPlainObject(item) ||
+      !isNonEmptyString(item.id) ||
+      typeof item.name !== 'string' ||
+      !isNonEmptyString(item.color) ||
+      !Array.isArray(item.enabledWhatIfIds) ||
+      !item.enabledWhatIfIds.every((id) => typeof id === 'string') ||
+      !isNonEmptyString(item.createdAt) ||
+      (item.weeklyVariableSpend !== undefined && !isFiniteNumber(item.weeklyVariableSpend)) ||
+      (item.amountOverrides !== undefined && !isPlainObject(item.amountOverrides))
+    ) {
+      throw new Error(`Invalid backup payload: malformed saved plan at index ${idx}.`);
+    }
+
+    const plan: SavedPlan = {
+      id: item.id,
+      name: item.name,
+      color: item.color,
+      enabledWhatIfIds: [...item.enabledWhatIfIds],
+      createdAt: item.createdAt,
+    };
+
+    if (item.amountOverrides !== undefined) {
+      const overrides: Record<string, number> = {};
+      for (const [key, value] of Object.entries(item.amountOverrides)) {
+        if (!isFiniteNumber(value)) {
+          throw new Error(
+            `Invalid backup payload: malformed amountOverrides value for saved plan at index ${idx}.`,
+          );
+        }
+        overrides[key] = value;
+      }
+      plan.amountOverrides = overrides;
+    }
+
+    if (item.weeklyVariableSpend !== undefined) {
+      plan.weeklyVariableSpend = item.weeklyVariableSpend;
+    }
+
+    return plan;
+  });
+}
+
 export function validateFullAppState(raw: unknown): FullAppState {
   if (!isPlainObject(raw)) {
     throw new Error('Invalid backup payload: expected a FullAppState object.');
@@ -440,6 +505,7 @@ export function validateFullAppState(raw: unknown): FullAppState {
     recurringRules: validateRecurringRules(raw.recurringRules),
     whatIfItems: validateWhatIfItems(raw.whatIfItems),
     priceHikes: validatePriceHikes(raw.priceHikes),
+    savedPlans: validateSavedPlans(raw.savedPlans),
   };
 }
 

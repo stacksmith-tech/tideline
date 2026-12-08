@@ -6,10 +6,12 @@ import {
   CheckCircle2,
   Flame,
   Pencil,
+  RefreshCw,
   ShieldAlert,
-  TrendingDown,
+  ShieldCheck,
   Wallet,
 } from 'lucide-react';
+import { todayIso } from '../data/samples';
 import {
   formatCurrency,
   formatShortDate,
@@ -29,6 +31,7 @@ interface KpiStripProps {
   priceHikes: readonly PriceHikeAlert[];
   onUpdateStartingBalance: (balance: number) => void;
   onUpdateSafetyBuffer: (buffer: number) => void;
+  onOpenReconcile: () => void;
   onJumpToPriceHikes: () => void;
   onSelectDate?: (isoDate: string) => void;
 }
@@ -40,11 +43,13 @@ export function KpiStrip({
   priceHikes,
   onUpdateStartingBalance,
   onUpdateSafetyBuffer,
+  onOpenReconcile,
   onJumpToPriceHikes,
   onSelectDate,
 }: KpiStripProps) {
   const { summary, points } = simulation;
   const currency = settings.currency;
+  const today = todayIso();
 
   const [editingBalance, setEditingBalance] = useState(false);
   const [balanceDraft, setBalanceDraft] = useState('');
@@ -81,11 +86,9 @@ export function KpiStrip({
     setEditingBuffer(false);
   };
 
-  // Projected Low status
-  const minHeadroom = summary.scenarioMinBalance - summary.safetyBuffer;
   const isOverdraft = summary.scenarioMinBalance < 0;
   const isCrunch = !isOverdraft && summary.scenarioMinBalance < summary.safetyBuffer;
-
+  const safeToSpend = summary.safeToSpendToday;
   const netImpact = summary.netScenarioImpact;
 
   return (
@@ -93,23 +96,104 @@ export function KpiStrip({
       aria-label="Key cash-flow indicators"
       className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
     >
-      {/* Card 1: Starting Balance + Editable Safety Buffer */}
-      <div className="group rounded-2xl border border-stone-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-stone-300 dark:border-slate-800/90 dark:bg-[#0f1623] dark:hover:border-slate-700">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Starting Balance
+      {/* Card 1 (Hero): Safe to Spend Today + Projected Low */}
+      <div
+        onClick={() => onSelectDate?.(summary.scenarioMinDate)}
+        role={onSelectDate ? 'button' : undefined}
+        tabIndex={onSelectDate ? 0 : undefined}
+        onKeyDown={(e) => {
+          if (onSelectDate && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            onSelectDate(summary.scenarioMinDate);
+          }
+        }}
+        className={`rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition ${
+          onSelectDate ? 'cursor-pointer' : ''
+        } ${
+          isOverdraft
+            ? 'border-rose-200/90 bg-rose-50/45 hover:border-rose-300 dark:border-rose-900/70 dark:bg-rose-950/25'
+            : isCrunch
+              ? 'border-amber-200/90 bg-amber-50/45 hover:border-amber-300 dark:border-amber-900/70 dark:bg-amber-950/25'
+              : 'border-teal-200/80 bg-gradient-to-br from-teal-50/55 via-white to-white hover:border-teal-300 dark:border-teal-900/60 dark:from-teal-950/30 dark:via-[#0f1623] dark:to-[#0f1623] dark:hover:border-teal-800'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-teal-800 dark:text-teal-300">
+            Safe to Spend Today
           </span>
-          <Wallet className="h-4 w-4 text-slate-400 dark:text-slate-500" />
+          {isOverdraft ? (
+            <ShieldAlert className="h-4 w-4 text-rose-500" />
+          ) : isCrunch ? (
+            <AlertTriangle className="h-4 w-4 text-amber-500" />
+          ) : (
+            <ShieldCheck className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+          )}
         </div>
 
-        <div className="mt-2">
+        <div className="mt-2 flex items-baseline gap-2">
+          <span
+            className={`text-2xl font-bold tracking-tight tabular-nums ${
+              isOverdraft
+                ? 'text-rose-600 dark:text-rose-400'
+                : isCrunch
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-teal-700 dark:text-teal-300'
+            }`}
+          >
+            {formatCurrency(safeToSpend, currency, { decimals: 0 })}
+          </span>
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+            above {formatCurrency(summary.safetyBuffer, currency, { decimals: 0 })} buffer
+          </span>
+        </div>
+
+        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-stone-200/60 pt-2.5 text-xs dark:border-slate-800/80">
+          <span className="text-slate-500 dark:text-slate-400">
+            Projected low ({settings.horizonDays}d)
+          </span>
+          <span
+            className={`font-mono font-semibold tabular-nums ${
+              isOverdraft
+                ? 'text-rose-600 dark:text-rose-400'
+                : isCrunch
+                  ? 'text-amber-700 dark:text-amber-400'
+                  : 'text-slate-800 dark:text-slate-200'
+            }`}
+          >
+            {formatCurrency(summary.scenarioMinBalance, currency, { decimals: 0 })}{' '}
+            <span className="font-sans text-[10px] font-normal text-slate-400">
+              {formatShortDate(summary.scenarioMinDate)}
+            </span>
+          </span>
+        </div>
+      </div>
+
+      {/* Card 2: Starting Balance + 5-Second Check-In + Editable Safety Buffer */}
+      <div className="group rounded-2xl border border-stone-200/80 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-stone-300 dark:border-slate-800/90 dark:bg-[#0f1623] dark:hover:border-slate-700">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+            <Wallet className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500" />
+            Starting Balance
+          </span>
+          <button
+            type="button"
+            onClick={onOpenReconcile}
+            className="inline-flex items-center gap-1 rounded-md border border-stone-200/90 bg-stone-50 px-2 py-0.5 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/60 dark:hover:text-teal-300"
+            title="5-second balance check-in against your bank"
+          >
+            <RefreshCw className="h-2.5 w-2.5" />
+            Check-In
+          </button>
+        </div>
+
+        <div className="mt-2 flex items-center justify-between gap-2">
           {editingBalance ? (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 commitBalanceEdit();
               }}
-              className="flex items-center gap-1.5"
+              className="flex flex-1 items-center gap-1.5"
             >
               <span className="text-lg font-semibold text-slate-400">$</span>
               <input
@@ -129,7 +213,7 @@ export function KpiStrip({
             <button
               type="button"
               onClick={startBalanceEdit}
-              className="flex items-baseline gap-2 text-left transition hover:text-teal-700 dark:hover:text-teal-400"
+              className="flex items-baseline gap-1.5 text-left transition hover:text-teal-700 dark:hover:text-teal-400"
               title="Click to edit starting checking balance"
             >
               <span className="text-2xl font-semibold tracking-tight tabular-nums text-slate-900 dark:text-slate-50">
@@ -137,6 +221,21 @@ export function KpiStrip({
               </span>
               <Pencil className="h-3.5 w-3.5 text-slate-400 opacity-60 transition group-hover:opacity-100" />
             </button>
+          )}
+
+          {settings.lastReconciledAt && !editingBalance && (
+            <span
+              className="shrink-0 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-medium text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
+              title={
+                settings.lastReconciledVariance !== undefined
+                  ? `Variance at check-in: ${formatSignedCurrency(settings.lastReconciledVariance, currency, { decimals: 2 })}`
+                  : undefined
+              }
+            >
+              {settings.lastReconciledAt === today
+                ? 'Checked in today'
+                : `Synced ${formatShortDate(settings.lastReconciledAt)}`}
+            </span>
           )}
         </div>
 
@@ -177,82 +276,6 @@ export function KpiStrip({
               <Pencil className="h-2.5 w-2.5 opacity-70" />
             </button>
           )}
-        </div>
-      </div>
-
-      {/* Card 2: Projected Low */}
-      <div
-        onClick={() => onSelectDate?.(summary.scenarioMinDate)}
-        role={onSelectDate ? 'button' : undefined}
-        tabIndex={onSelectDate ? 0 : undefined}
-        onKeyDown={(e) => {
-          if (onSelectDate && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            onSelectDate(summary.scenarioMinDate);
-          }
-        }}
-        className={`rounded-2xl border p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition ${
-          onSelectDate ? 'cursor-pointer' : ''
-        } ${
-          isOverdraft
-            ? 'border-rose-200/90 bg-rose-50/35 hover:border-rose-300 dark:border-rose-900/70 dark:bg-rose-950/20'
-            : isCrunch
-              ? 'border-amber-200/90 bg-amber-50/35 hover:border-amber-300 dark:border-amber-900/70 dark:bg-amber-950/20'
-              : 'border-stone-200/80 bg-white hover:border-stone-300 dark:border-slate-800/90 dark:bg-[#0f1623] dark:hover:border-slate-700'
-        }`}
-      >
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            Projected Low ({settings.horizonDays}d)
-          </span>
-          <TrendingDown
-            className={`h-4 w-4 ${
-              isOverdraft
-                ? 'text-rose-500'
-                : isCrunch
-                  ? 'text-amber-500'
-                  : 'text-teal-500'
-            }`}
-          />
-        </div>
-
-        <div className="mt-2 flex items-baseline gap-2">
-          <span
-            className={`text-2xl font-semibold tracking-tight tabular-nums ${
-              isOverdraft
-                ? 'text-rose-600 dark:text-rose-400'
-                : isCrunch
-                  ? 'text-amber-700 dark:text-amber-400'
-                  : 'text-slate-900 dark:text-slate-50'
-            }`}
-          >
-            {formatCurrency(summary.scenarioMinBalance, currency, { decimals: 0 })}
-          </span>
-          <span className="text-xs font-medium tabular-nums text-slate-500 dark:text-slate-400">
-            on {formatShortDate(summary.scenarioMinDate)}
-          </span>
-        </div>
-
-        <div className="mt-2.5 flex items-center justify-between border-t border-stone-200/60 pt-2.5 text-xs dark:border-slate-800/80">
-          {isOverdraft ? (
-            <span className="inline-flex items-center gap-1 font-medium text-rose-600 dark:text-rose-400">
-              <ShieldAlert className="h-3.5 w-3.5" />
-              Overdraft by {formatCurrency(Math.abs(summary.scenarioMinBalance), currency, { decimals: 0 })}
-            </span>
-          ) : isCrunch ? (
-            <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
-              <AlertTriangle className="h-3.5 w-3.5" />
-              {formatCurrency(Math.abs(minHeadroom), currency, { decimals: 0 })} below buffer
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 font-medium text-teal-700 dark:text-teal-400">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              +{formatCurrency(minHeadroom, currency, { decimals: 0 })} above buffer
-            </span>
-          )}
-          <span className="tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
-            Base: {formatCurrency(summary.baselineMinBalance, currency, { decimals: 0 })}
-          </span>
         </div>
       </div>
 

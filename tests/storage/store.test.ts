@@ -4,6 +4,7 @@ import type {
   FullAppState,
   ImportedTransactionDraft,
   RecurringRule,
+  SavedPlan,
   Transaction,
   WhatIfItem,
 } from '../../src/types/domain';
@@ -25,6 +26,9 @@ function sampleSettings(): AppSettings {
     currency: 'USD',
     activePersona: 'alex',
     theme: 'dark',
+    weeklyVariableSpend: 165,
+    lastReconciledAt: '2026-04-01',
+    lastReconciledVariance: 42.5,
   };
 }
 
@@ -119,6 +123,24 @@ function sampleState(): FullAppState {
         annualizedImpact: 48.0,
       },
     ],
+    savedPlans: [
+      {
+        id: 'plan-a',
+        name: 'Plan A: Stay + Tokyo Trip',
+        color: '#0d9488',
+        enabledWhatIfIds: ['wi-trip'],
+        amountOverrides: { 'wi-trip': -1600 },
+        weeklyVariableSpend: 150,
+        createdAt: '2026-04-01T12:00:00.000Z',
+      },
+      {
+        id: 'plan-b',
+        name: 'Plan B: Visa Payoff',
+        color: '#6366f1',
+        enabledWhatIfIds: ['wi-debt'],
+        createdAt: '2026-04-01T12:05:00.000Z',
+      },
+    ],
   };
 }
 
@@ -145,6 +167,7 @@ describe('TideLineStore (SQLite-WASM + Persistence)', () => {
     expect(state.recurringRules).toEqual([]);
     expect(state.whatIfItems).toEqual([]);
     expect(state.priceHikes).toEqual([]);
+    expect(state.savedPlans).toEqual([]);
     expect(state.settings.currency).toBe('USD');
     expect(state.settings.horizonDays).toBe(90);
     expect(state.settings.safetyBuffer).toBe(500);
@@ -330,6 +353,7 @@ describe('TideLineStore (SQLite-WASM + Persistence)', () => {
       recurringRules: [],
       whatIfItems: [],
       priceHikes: [],
+      savedPlans: [],
     };
     await store.replaceAllData(stateB);
     expect(await store.loadState()).toEqual(stateB);
@@ -411,6 +435,81 @@ describe('TideLineStore (SQLite-WASM + Persistence)', () => {
     expect(afterReload.recurringRules[0]?.dayShiftOverride).toBe(5);
     expect(afterReload.whatIfItems[0]?.amount).toBe(-1900);
     expect(afterReload.whatIfItems[0]?.enabled).toBe(false);
+  });
+
+  it('supports savedPlans CRUD, preserves order on in-place upsert across reload, and upgrades legacy DBs', async () => {
+    const sharedAdapter = new MemoryPersistenceAdapter();
+    const store1 = createTideLineStore({ adapter: sharedAdapter });
+    await store1.init();
+
+    const plan1: SavedPlan = {
+      id: 'plan-1',
+      name: 'Conservative',
+      color: '#0d9488',
+      enabledWhatIfIds: ['wi-1'],
+      amountOverrides: { 'wi-1': -1000 },
+      weeklyVariableSpend: 120,
+      createdAt: '2026-04-01T10:00:00.000Z',
+    };
+    const plan2: SavedPlan = {
+      id: 'plan-2',
+      name: 'Aggressive Debt Payoff',
+      color: '#e11d48',
+      enabledWhatIfIds: ['wi-2', 'wi-3'],
+      createdAt: '2026-04-01T10:05:00.000Z',
+    };
+
+    await store1.upsertSavedPlan(plan1);
+    await store1.upsertSavedPlan(plan2);
+
+    // Update the FIRST saved plan in place -> must stay first!
+    const updatedPlan1: SavedPlan = {
+      ...plan1,
+      name: 'Conservative (Updated)',
+      weeklyVariableSpend: 140,
+      amountOverrides: undefined,
+    };
+    await store1.upsertSavedPlan(updatedPlan1);
+
+    const beforeReload = await store1.loadState();
+    expect(beforeReload.savedPlans?.map((p) => p.id)).toEqual(['plan-1', 'plan-2']);
+    expect(beforeReload.savedPlans?.[0]?.name).toBe('Conservative (Updated)');
+    expect(beforeReload.savedPlans?.[0]?.weeklyVariableSpend).toBe(140);
+    expect('amountOverrides' in (beforeReload.savedPlans?.[0] ?? {})).toBe(false);
+    await store1.close();
+
+    // Reload from SQLite bytes and verify order + deletion
+    const store2 = createTideLineStore({ adapter: sharedAdapter });
+    openStores.push(store2);
+    await store2.init();
+
+    const afterReload = await store2.loadState();
+    expect(afterReload.savedPlans?.map((p) => p.id)).toEqual(['plan-1', 'plan-2']);
+    expect(afterReload.savedPlans?.[0]?.name).toBe('Conservative (Updated)');
+
+    await store2.deleteSavedPlan('plan-1');
+    const afterDelete = await store2.loadState();
+    expect(afterDelete.savedPlans).toEqual([plan2]);
+
+    // Legacy DB without saved_plans table upgrades seamlessly on init
+    const SQL = await loadSqlJs();
+    const legacyDb = new SQL.Database();
+    legacyDb.run('CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    legacyDb.run(
+      "INSERT INTO meta (key, value) VALUES ('settings', ?)",
+      [JSON.stringify({ startingBalance: 1234, balanceAsOfDate: '2026-04-01', safetyBuffer: 400, horizonDays: 90, currency: 'USD', activePersona: null, theme: 'light' })],
+    );
+    const legacyBytes = legacyDb.export();
+    legacyDb.close();
+
+    const upgradedStore = createTideLineStore({
+      adapter: new MemoryPersistenceAdapter(legacyBytes),
+    });
+    openStores.push(upgradedStore);
+    await upgradedStore.init();
+    const upgradedState = await upgradedStore.loadState();
+    expect(upgradedState.settings.startingBalance).toBe(1234);
+    expect(upgradedState.savedPlans).toEqual([]);
   });
 
   it('serializes rapid concurrent writes without interleaving or losing the latest mutation', async () => {
@@ -647,6 +746,7 @@ describe('TideLineStore (SQLite-WASM + Persistence)', () => {
         'meta',
         'price_hikes',
         'recurring_rules',
+        'saved_plans',
         'transactions',
         'what_if_items',
       ]);

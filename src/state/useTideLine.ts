@@ -7,6 +7,8 @@ import {
 } from '../data/samples';
 import {
   detectRecurringAndHikes,
+  estimateWeeklyVariableSpend,
+  runPlanProjection,
   runProjection,
   shiftRuleDate,
 } from '../engine';
@@ -21,10 +23,13 @@ import type {
   BackupEnvelope,
   FullAppState,
   ImportedTransactionDraft,
+  PlanComparisonResult,
   RecurringRule,
+  SavedPlan,
   SimulationResult,
   ThemeMode,
   Transaction,
+  VariableSpendEstimate,
   WhatIfItem,
 } from '../types/domain';
 
@@ -45,6 +50,7 @@ export interface ImportOptions {
 export interface QuickSetupPayload {
   startingBalance: number;
   safetyBuffer: number;
+  weeklyVariableSpend?: number;
   recurringRules: RecurringRule[];
 }
 
@@ -56,6 +62,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   currency: 'USD',
   activePersona: null,
   theme: 'light',
+  weeklyVariableSpend: 0,
 };
 
 const EMPTY_STATE: FullAppState = {
@@ -64,6 +71,7 @@ const EMPTY_STATE: FullAppState = {
   recurringRules: [],
   whatIfItems: [],
   priceHikes: [],
+  savedPlans: [],
 };
 
 function mergeDetectedRules(
@@ -103,6 +111,7 @@ export function useTideLine() {
   const [state, setState] = useState<FullAppState>(EMPTY_STATE);
   const [isReady, setIsReady] = useState(false);
   const [backend, setBackend] = useState<PersistenceBackend>('memory');
+  const [comparedPlanIds, setComparedPlanIds] = useState<string[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [initError, setInitError] = useState<string | null>(null);
 
@@ -222,6 +231,40 @@ export function useTideLine() {
     [state.settings, state.recurringRules, state.whatIfItems],
   );
 
+  const savedPlans: SavedPlan[] = useMemo(
+    () => state.savedPlans ?? [],
+    [state.savedPlans],
+  );
+
+  const comparedPlans: PlanComparisonResult[] = useMemo(() => {
+    if (comparedPlanIds.length === 0 || savedPlans.length === 0) return [];
+    const activeIds = new Set(comparedPlanIds);
+    const input = {
+      settings: state.settings,
+      recurringRules: state.recurringRules,
+      whatIfItems: state.whatIfItems,
+    };
+    return savedPlans
+      .filter((plan) => activeIds.has(plan.id))
+      .map((plan) => runPlanProjection(input, plan));
+  }, [
+    comparedPlanIds,
+    savedPlans,
+    state.settings,
+    state.recurringRules,
+    state.whatIfItems,
+  ]);
+
+  const variableSpendEstimate: VariableSpendEstimate = useMemo(
+    () =>
+      estimateWeeklyVariableSpend(
+        state.transactions,
+        state.recurringRules,
+        state.settings.balanceAsOfDate,
+      ),
+    [state.transactions, state.recurringRules, state.settings.balanceAsOfDate],
+  );
+
   const existingFingerprints = useMemo(
     () => new Set(state.transactions.map((t) => t.fingerprint)),
     [state.transactions],
@@ -258,6 +301,7 @@ export function useTideLine() {
         },
       };
       setState(nextState);
+      setComparedPlanIds([]);
       try {
         await storeRef.current?.replaceAllData(nextState);
       } catch (err) {
@@ -282,13 +326,16 @@ export function useTideLine() {
         currency: state.settings.currency,
         activePersona: null,
         theme: state.settings.theme,
+        weeklyVariableSpend: 0,
       },
       transactions: [],
       recurringRules: [],
       whatIfItems: [],
       priceHikes: [],
+      savedPlans: [],
     };
     setState(blankState);
+    setComparedPlanIds([]);
     try {
       await storeRef.current?.replaceAllData(blankState);
     } catch (err) {
@@ -312,13 +359,19 @@ export function useTideLine() {
           currency: state.settings.currency,
           activePersona: null,
           theme: state.settings.theme,
+          weeklyVariableSpend: Math.max(
+            0,
+            Math.round((payload.weeklyVariableSpend ?? 0) * 100) / 100,
+          ),
         },
         transactions: [],
         recurringRules: payload.recurringRules,
         whatIfItems: [],
         priceHikes: [],
+        savedPlans: [],
       };
       setState(nextState);
+      setComparedPlanIds([]);
       try {
         await storeRef.current?.replaceAllData(nextState);
       } catch (err) {
@@ -453,6 +506,131 @@ export function useTideLine() {
     });
   }, []);
 
+  const toggleComparePlan = useCallback((planId: string) => {
+    setComparedPlanIds((prev) =>
+      prev.includes(planId)
+        ? prev.filter((id) => id !== planId)
+        : [...prev, planId],
+    );
+  }, []);
+
+  const saveCurrentPlan = useCallback(
+    (name: string, color: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const enabledWhatIfIds = state.whatIfItems
+        .filter((w) => w.enabled)
+        .map((w) => w.id);
+      const amountOverrides: Record<string, number> = {};
+      for (const w of state.whatIfItems) {
+        amountOverrides[w.id] = w.amount;
+      }
+      const plan: SavedPlan = {
+        id: `plan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: trimmed,
+        color,
+        enabledWhatIfIds,
+        amountOverrides,
+        weeklyVariableSpend: state.settings.weeklyVariableSpend ?? 0,
+        createdAt: new Date().toISOString(),
+      };
+      setState((prev) => ({
+        ...prev,
+        savedPlans: [...(prev.savedPlans ?? []), plan],
+      }));
+      setComparedPlanIds((prev) =>
+        prev.includes(plan.id) ? prev : [...prev, plan.id],
+      );
+      void storeRef.current?.upsertSavedPlan(plan).catch((err) => {
+        console.error('Failed to save plan:', err);
+      });
+      addToast(
+        `Saved "${trimmed}"`,
+        'Toggled on the chart for live side-by-side comparison.',
+        'success',
+      );
+    },
+    [state.whatIfItems, state.settings.weeklyVariableSpend, addToast],
+  );
+
+  const applySavedPlan = useCallback(
+    async (planId: string) => {
+      const plan = (state.savedPlans ?? []).find((p) => p.id === planId);
+      if (!plan) return;
+      const enabledSet = new Set(plan.enabledWhatIfIds);
+      const nextWhatIfs = state.whatIfItems.map((item) => ({
+        ...item,
+        enabled: enabledSet.has(item.id),
+        amount:
+          plan.amountOverrides && item.id in plan.amountOverrides
+            ? plan.amountOverrides[item.id]
+            : item.amount,
+      }));
+      const nextSettings: AppSettings = {
+        ...state.settings,
+        weeklyVariableSpend:
+          plan.weeklyVariableSpend !== undefined
+            ? plan.weeklyVariableSpend
+            : state.settings.weeklyVariableSpend,
+      };
+      const nextState: FullAppState = {
+        ...state,
+        settings: nextSettings,
+        whatIfItems: nextWhatIfs,
+      };
+      setState(nextState);
+      try {
+        await storeRef.current?.replaceAllData(nextState);
+      } catch (err) {
+        console.error('Failed to apply saved plan:', err);
+      }
+      addToast(
+        `Applied "${plan.name}"`,
+        'Active What-If scenarios updated to match this plan.',
+        'info',
+      );
+    },
+    [state, addToast],
+  );
+
+  const deleteSavedPlan = useCallback((planId: string) => {
+    setState((prev) => ({
+      ...prev,
+      savedPlans: (prev.savedPlans ?? []).filter((p) => p.id !== planId),
+    }));
+    setComparedPlanIds((prev) => prev.filter((id) => id !== planId));
+    void storeRef.current?.deleteSavedPlan(planId).catch((err) => {
+      console.error('Failed to delete saved plan:', err);
+    });
+  }, []);
+
+  const reconcileBalance = useCallback(
+    (actualBalance: number, expectedBalance: number) => {
+      const roundedActual = Math.round(actualBalance * 100) / 100;
+      const variance = Math.round((roundedActual - expectedBalance) * 100) / 100;
+      const today = todayIso();
+      updateSettings({
+        startingBalance: roundedActual,
+        balanceAsOfDate: today,
+        lastReconciledAt: today,
+        lastReconciledVariance: variance,
+      });
+      const sign = variance >= 0 ? '+' : '-';
+      const absStr = `$${Math.abs(variance).toLocaleString('en-US', {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 2,
+      })}`;
+      addToast(
+        'Checking balance synced for today',
+        Math.abs(variance) < 0.01
+          ? 'Spot on — matches your TideLine forecast exactly.'
+          : `${sign}${absStr} ${variance >= 0 ? 'ahead of' : 'behind'} forecast.`,
+        variance >= 0 ? 'success' : 'warning',
+      );
+    },
+    [updateSettings, addToast],
+  );
+
   const rerunDetection = useCallback(async () => {
     const detected = detectRecurringAndHikes(
       state.transactions,
@@ -551,6 +729,7 @@ export function useTideLine() {
         recurringRules: nextRules,
         whatIfItems: state.whatIfItems,
         priceHikes: nextPriceHikes,
+        savedPlans: state.savedPlans ?? [],
       };
 
       setState(nextState);
@@ -606,6 +785,7 @@ export function useTideLine() {
         }
       }
       setState(hydrated);
+      setComparedPlanIds([]);
       addToast(
         'Backup restored successfully',
         `Loaded ${hydrated.transactions.length} transactions and ${hydrated.whatIfItems.length} What-If scenarios.`,
@@ -619,6 +799,10 @@ export function useTideLine() {
   return {
     state,
     simulation,
+    savedPlans,
+    comparedPlanIds,
+    comparedPlans,
+    variableSpendEstimate,
     isReady,
     backend,
     initError,
@@ -639,6 +823,11 @@ export function useTideLine() {
     toggleWhatIf,
     deleteWhatIfItem,
     shiftWhatIfDate,
+    toggleComparePlan,
+    saveCurrentPlan,
+    applySavedPlan,
+    deleteSavedPlan,
+    reconcileBalance,
     rerunDetection,
     importTransactions,
     exportBackup,

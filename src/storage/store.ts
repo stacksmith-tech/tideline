@@ -14,6 +14,7 @@ import type {
   ImportedTransactionDraft,
   PriceHikeAlert,
   RecurringRule,
+  SavedPlan,
   ThemeMode,
   Transaction,
   TransactionSource,
@@ -116,7 +117,7 @@ function parseSettings(rawJson: string | null): AppSettings {
         ? parsed.theme
         : defaults.theme;
 
-    return {
+    const settings: AppSettings = {
       startingBalance:
         typeof parsed.startingBalance === 'number' && Number.isFinite(parsed.startingBalance)
           ? parsed.startingBalance
@@ -140,6 +141,27 @@ function parseSettings(rawJson: string | null): AppSettings {
           : defaults.activePersona,
       theme,
     };
+
+    if (
+      typeof parsed.weeklyVariableSpend === 'number' &&
+      Number.isFinite(parsed.weeklyVariableSpend)
+    ) {
+      settings.weeklyVariableSpend = parsed.weeklyVariableSpend;
+    }
+    if (
+      typeof parsed.lastReconciledAt === 'string' &&
+      parsed.lastReconciledAt.length > 0
+    ) {
+      settings.lastReconciledAt = parsed.lastReconciledAt;
+    }
+    if (
+      typeof parsed.lastReconciledVariance === 'number' &&
+      Number.isFinite(parsed.lastReconciledVariance)
+    ) {
+      settings.lastReconciledVariance = parsed.lastReconciledVariance;
+    }
+
+    return settings;
   } catch {
     return defaults;
   }
@@ -350,12 +372,70 @@ export class TideLineStore implements TideLineStoreApi {
       }),
     );
 
+    const savedPlans = queryRows<SavedPlan>(
+      db,
+      `SELECT id, name, color, enabled_what_if_ids, amount_overrides,
+              weekly_variable_spend, created_at
+       FROM saved_plans
+       ORDER BY rowid ASC`,
+      (row) => {
+        let enabledWhatIfIds: string[] = [];
+        try {
+          const parsedIds: unknown = JSON.parse(String(row.enabled_what_if_ids ?? '[]'));
+          if (Array.isArray(parsedIds)) {
+            enabledWhatIfIds = parsedIds.filter((id): id is string => typeof id === 'string');
+          }
+        } catch {
+          enabledWhatIfIds = [];
+        }
+
+        const plan: SavedPlan = {
+          id: String(row.id),
+          name: String(row.name),
+          color: String(row.color),
+          enabledWhatIfIds,
+          createdAt: String(row.created_at),
+        };
+
+        if (row.amount_overrides !== null && row.amount_overrides !== undefined) {
+          try {
+            const parsedOverrides: unknown = JSON.parse(String(row.amount_overrides));
+            if (
+              typeof parsedOverrides === 'object' &&
+              parsedOverrides !== null &&
+              !Array.isArray(parsedOverrides)
+            ) {
+              const cleaned: Record<string, number> = {};
+              for (const [key, val] of Object.entries(parsedOverrides as Record<string, unknown>)) {
+                if (typeof val === 'number' && Number.isFinite(val)) {
+                  cleaned[key] = val;
+                }
+              }
+              plan.amountOverrides = cleaned;
+            }
+          } catch {
+            // Ignore malformed JSON in optional amount_overrides column.
+          }
+        }
+
+        if (row.weekly_variable_spend !== null && row.weekly_variable_spend !== undefined) {
+          const spend = Number(row.weekly_variable_spend);
+          if (Number.isFinite(spend)) {
+            plan.weeklyVariableSpend = spend;
+          }
+        }
+
+        return plan;
+      },
+    );
+
     return {
       settings,
       transactions,
       recurringRules,
       whatIfItems,
       priceHikes,
+      savedPlans,
     };
   }
 
@@ -447,6 +527,7 @@ export class TideLineStore implements TideLineStoreApi {
       db.run('DELETE FROM recurring_rules');
       db.run('DELETE FROM what_if_items');
       db.run('DELETE FROM price_hikes');
+      db.run('DELETE FROM saved_plans');
 
       const metaStmt = db.prepare(
         'INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)',
@@ -564,6 +645,33 @@ export class TideLineStore implements TideLineStoreApi {
           hikeStmt.free();
         }
       }
+
+      const savedPlans = state.savedPlans ?? [];
+      if (savedPlans.length > 0) {
+        const planStmt = db.prepare(`
+          INSERT OR REPLACE INTO saved_plans (
+            id, name, color, enabled_what_if_ids, amount_overrides,
+            weekly_variable_spend, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        `);
+        try {
+          for (const plan of savedPlans) {
+            planStmt.run([
+              plan.id,
+              plan.name,
+              plan.color,
+              JSON.stringify(plan.enabledWhatIfIds),
+              plan.amountOverrides !== undefined
+                ? JSON.stringify(plan.amountOverrides)
+                : null,
+              plan.weeklyVariableSpend ?? null,
+              plan.createdAt,
+            ]);
+          }
+        } finally {
+          planStmt.free();
+        }
+      }
     });
 
     await this.persist();
@@ -663,6 +771,50 @@ export class TideLineStore implements TideLineStoreApi {
   async deleteWhatIf(id: string): Promise<void> {
     const db = await this.ensureDb();
     const stmt = db.prepare('DELETE FROM what_if_items WHERE id = ?');
+    try {
+      stmt.run([id]);
+    } finally {
+      stmt.free();
+    }
+    await this.persist();
+  }
+
+  async upsertSavedPlan(plan: SavedPlan): Promise<void> {
+    const db = await this.ensureDb();
+    const stmt = db.prepare(`
+      INSERT INTO saved_plans (
+        id, name, color, enabled_what_if_ids, amount_overrides,
+        weekly_variable_spend, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        color = excluded.color,
+        enabled_what_if_ids = excluded.enabled_what_if_ids,
+        amount_overrides = excluded.amount_overrides,
+        weekly_variable_spend = excluded.weekly_variable_spend,
+        created_at = excluded.created_at
+    `);
+    try {
+      stmt.run([
+        plan.id,
+        plan.name,
+        plan.color,
+        JSON.stringify(plan.enabledWhatIfIds),
+        plan.amountOverrides !== undefined
+          ? JSON.stringify(plan.amountOverrides)
+          : null,
+        plan.weeklyVariableSpend ?? null,
+        plan.createdAt,
+      ]);
+    } finally {
+      stmt.free();
+    }
+    await this.persist();
+  }
+
+  async deleteSavedPlan(id: string): Promise<void> {
+    const db = await this.ensureDb();
+    const stmt = db.prepare('DELETE FROM saved_plans WHERE id = ?');
     try {
       stmt.run([id]);
     } finally {

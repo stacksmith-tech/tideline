@@ -153,6 +153,10 @@ export interface SimulationSummary {
   endScenarioBalance: number;
   netScenarioImpact: number;
   debtSummaries: DebtPayoffSummary[];
+  /** Maximum amount spendable today without any projected day dipping below safetyBuffer. */
+  safeToSpendToday: number;
+  /** Weekly variable spending allowance applied across the forecast (0 if disabled). */
+  weeklyVariableSpend: number;
 }
 
 export interface SimulationResult {
@@ -171,6 +175,53 @@ export interface AppSettings {
   currency: string;
   activePersona: string | null;
   theme: ThemeMode;
+  /** Weekly variable spending allowance (groceries, dining, etc.) deducted smoothly (default 0). */
+  weeklyVariableSpend?: number;
+  /** Date of last balance reconciliation check-in (YYYY-MM-DD). */
+  lastReconciledAt?: IsoDate;
+  /** Variance recorded at last balance reconciliation (actual - expected). */
+  lastReconciledVariance?: number;
+}
+
+export interface SavedPlan {
+  id: string;
+  name: string;
+  color: string;
+  enabledWhatIfIds: string[];
+  amountOverrides?: Record<string, number>;
+  weeklyVariableSpend?: number;
+  createdAt: string;
+}
+
+export interface VariableSpendEstimate {
+  weeklyAverage: number;
+  monthlyAverage: number;
+  sampleDays: number;
+  excludedRecurringCount: number;
+  byCategory: Array<{ category: string; weeklyAverage: number }>;
+}
+
+export interface AffordabilityResult {
+  amount: number;
+  targetDate: IsoDate;
+  canAffordOnTargetDate: boolean;
+  minBalanceIfBoughtOnTarget: number;
+  minBalanceDate: IsoDate;
+  shortfall: number;
+  earliestSafeDate: IsoDate | null;
+  daysToWait: number | null;
+}
+
+export interface PlanComparisonResult {
+  plan: SavedPlan;
+  result: SimulationResult;
+}
+
+export interface CalendarIcsOptions {
+  includeBills?: boolean;
+  includeCrunchAlerts?: boolean;
+  calendarName?: string;
+  maxDays?: number;
 }
 
 export interface CsvColumnMapping {
@@ -211,4 +262,5 @@ export interface FullAppState {
   recurringRules: RecurringRule[];
   whatIfItems: WhatIfItem[];
   priceHikes: PriceHikeAlert[];
+  savedPlans?: SavedPlan[];
 }

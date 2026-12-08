@@ -13,6 +13,7 @@ import type {
   IsoDate,
   PriceHikeAlert,
   RecurringRule,
+  SavedPlan,
   Transaction,
   WhatIfItem,
 } from '../types/domain';
@@ -609,7 +610,27 @@ function buildAlexPersona(ref: IsoDate): FullAppState {
     currency: 'USD',
     activePersona: 'alex',
     theme: 'light',
+    weeklyVariableSpend: 165,
   };
+
+  const savedPlans: SavedPlan[] = [
+    {
+      id: 'plan-alex-tokyo',
+      name: 'Plan A: Stay + Tokyo Trip',
+      color: '#0ea5e9',
+      enabledWhatIfIds: ['whatif-alex-tokyo'],
+      weeklyVariableSpend: 165,
+      createdAt: `${ref}T00:00:00.000Z`,
+    },
+    {
+      id: 'plan-alex-upgrade',
+      name: 'Plan B: 1BR Upgrade + Visa Payoff',
+      color: '#f59e0b',
+      enabledWhatIfIds: ['whatif-alex-1br', 'whatif-alex-visa'],
+      weeklyVariableSpend: 165,
+      createdAt: `${ref}T00:00:00.000Z`,
+    },
+  ];
 
   return {
     settings,
@@ -617,6 +638,7 @@ function buildAlexPersona(ref: IsoDate): FullAppState {
     recurringRules,
     whatIfItems,
     priceHikes,
+    savedPlans,
   };
 }
 
@@ -928,7 +950,27 @@ function buildSamPersona(ref: IsoDate): FullAppState {
     currency: 'USD',
     activePersona: 'sam',
     theme: 'light',
+    weeklyVariableSpend: 140,
   };
+
+  const savedPlans: SavedPlan[] = [
+    {
+      id: 'plan-sam-macbook',
+      name: 'Plan A: New MacBook',
+      color: '#0ea5e9',
+      enabledWhatIfIds: ['whatif-sam-laptop'],
+      weeklyVariableSpend: 140,
+      createdAt: `${ref}T00:00:00.000Z`,
+    },
+    {
+      id: 'plan-sam-retainer',
+      name: 'Plan B: Retainer + Tax Buffer',
+      color: '#10b981',
+      enabledWhatIfIds: ['whatif-sam-retainer', 'whatif-sam-tax-reserve'],
+      weeklyVariableSpend: 140,
+      createdAt: `${ref}T00:00:00.000Z`,
+    },
+  ];
 
   return {
     settings,
@@ -936,6 +978,7 @@ function buildSamPersona(ref: IsoDate): FullAppState {
     recurringRules,
     whatIfItems,
     priceHikes,
+    savedPlans,
   };
 }
 

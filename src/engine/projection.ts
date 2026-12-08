@@ -231,6 +231,14 @@ export function runProjection(input: ProjectionInput): SimulationResult {
   const endDate = addDays(startDate, horizonDays);
   const startBalance = roundCents(settings.startingBalance);
   const safetyBuffer = roundCents(settings.safetyBuffer);
+  const weeklyVariableSpend = Math.max(
+    0,
+    roundCents(
+      Number.isFinite(settings.weeklyVariableSpend ?? 0)
+        ? (settings.weeklyVariableSpend ?? 0)
+        : 0,
+    ),
+  );
 
   // Index scheduled events by ISO date
   const baselineByDate = new Map<IsoDate, ScheduledEvent[]>();
@@ -310,8 +318,18 @@ export function runProjection(input: ProjectionInput): SimulationResult {
       }
     }
 
+    // Smooth daily variable spending burn on projected days (dayIndex >= 1).
+    // Uses cumulative cent rounding so every 7-day stretch sums to exact `weeklyVariableSpend`
+    // with zero IEEE-754 drift, while leaving day 0 as exact starting balance + day 0 events.
+    let dayVariableBurn = 0;
+    if (weeklyVariableSpend > 0 && dayIndex >= 1) {
+      const cumPrev = roundCents(((dayIndex - 1) * weeklyVariableSpend) / 7);
+      const cumCurr = roundCents((dayIndex * weeklyVariableSpend) / 7);
+      dayVariableBurn = roundCents(cumCurr - cumPrev);
+    }
+
     baselineInflows = roundCents(baselineInflows);
-    baselineOutflows = roundCents(baselineOutflows);
+    baselineOutflows = roundCents(baselineOutflows + dayVariableBurn);
     const scenarioInflows = roundCents(baselineInflows + whatIfInflows);
     const scenarioOutflows = roundCents(baselineOutflows + whatIfOutflows);
 
@@ -380,6 +398,8 @@ export function runProjection(input: ProjectionInput): SimulationResult {
       endScenarioBalance,
       netScenarioImpact: roundCents(endScenarioBalance - endBaselineBalance),
       debtSummaries,
+      safeToSpendToday: Math.max(0, roundCents(scenarioMinBalance - safetyBuffer)),
+      weeklyVariableSpend,
     },
   };
 }

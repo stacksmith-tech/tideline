@@ -8,18 +8,23 @@
  */
 
 import type {
+  AffordabilityResult,
   AppSettings,
   BackupEnvelope,
+  CalendarIcsOptions,
   CsvColumnMapping,
   DebtPayoffSummary,
   FullAppState,
   ImportedTransactionDraft,
   IsoDate,
   ParsedImportPreview,
+  PlanComparisonResult,
   PriceHikeAlert,
   RecurringRule,
+  SavedPlan,
   SimulationResult,
   Transaction,
+  VariableSpendEstimate,
   WhatIfItem,
 } from './domain';
 
@@ -99,6 +104,24 @@ export interface EngineModuleContract {
     startDate?: IsoDate,
   ): DebtPayoffSummary | null;
   shiftRuleDate(rule: RecurringRule, deltaDays: number): RecurringRule;
+  estimateWeeklyVariableSpend(
+    transactions: readonly Transaction[],
+    recurringRules: readonly RecurringRule[],
+    referenceDate?: IsoDate,
+  ): VariableSpendEstimate;
+  checkAffordability(
+    input: ProjectionInput,
+    amount: number,
+    targetDate?: IsoDate,
+  ): AffordabilityResult;
+  runPlanProjection(
+    input: ProjectionInput,
+    plan: SavedPlan,
+  ): PlanComparisonResult;
+  generateCalendarIcs(
+    simulation: SimulationResult,
+    options?: CalendarIcsOptions,
+  ): string;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -126,6 +149,8 @@ export interface TideLineStoreApi {
   deleteRecurringRule(id: string): Promise<void>;
   upsertWhatIf(item: WhatIfItem): Promise<void>;
   deleteWhatIf(id: string): Promise<void>;
+  upsertSavedPlan(plan: SavedPlan): Promise<void>;
+  deleteSavedPlan(id: string): Promise<void>;
   exportEncryptedBackup(passphrase: string): Promise<BackupEnvelope>;
   importEncryptedBackup(
     envelope: BackupEnvelope | string,

@@ -7,6 +7,7 @@ import {
   Car,
   Check,
   CheckCircle2,
+  Coffee,
   CreditCard,
   Home,
   Plus,
@@ -186,8 +187,9 @@ export function QuickSetupModal({
   const [customBillAmount, setCustomBillAmount] = useState('120');
   const [customBillDay, setCustomBillDay] = useState('15');
 
-  // Step 4: Subscriptions
+  // Step 4: Subscriptions & Weekly Living Spend
   const [subs, setSubs] = useState<SubscriptionDraft[]>(INITIAL_SUBSCRIPTIONS);
+  const [weeklyLivingSpend, setWeeklyLivingSpend] = useState<number>(150);
 
   // Reset step on re-open
   useEffect(() => {
@@ -308,24 +310,25 @@ export function QuickSetupModal({
       currency,
       activePersona: null,
       theme,
+      weeklyVariableSpend: weeklyLivingSpend,
     };
     return runProjection({
       settings: previewSettings,
       recurringRules: draftRules,
       whatIfItems: [],
     });
-  }, [startingBalance, safetyBuffer, today, currency, theme, draftRules]);
+  }, [startingBalance, safetyBuffer, today, currency, theme, draftRules, weeklyLivingSpend]);
 
   const monthlyStats = useMemo(() => {
     let monthlyIn = 0;
-    let monthlyOut = 0;
+    let monthlyOut = (weeklyLivingSpend * 52) / 12;
     for (const r of draftRules) {
       const m = Math.abs(r.amount) * monthlyMultiplier(r.cadence);
       if (r.amount >= 0) monthlyIn += m;
       else monthlyOut += m;
     }
     return { monthlyIn, monthlyOut, net: monthlyIn - monthlyOut };
-  }, [draftRules]);
+  }, [draftRules, weeklyLivingSpend]);
 
   // Mini SVG sparkline geometry for Step 4 live preview card
   const sparkline = useMemo(() => {
@@ -429,6 +432,7 @@ export function QuickSetupModal({
       await onComplete({
         startingBalance,
         safetyBuffer,
+        weeklyVariableSpend: weeklyLivingSpend,
         recurringRules: draftRules,
       });
       onClose();
@@ -1038,6 +1042,36 @@ export function QuickSetupModal({
                     </div>
                   ))}
                 </div>
+              </div>
+
+              {/* Weekly Living Spend Slider (Groceries, Dining, Everyday) */}
+              <div className="rounded-xl border border-stone-200/90 bg-white p-3.5 dark:border-slate-800 dark:bg-[#131c2e]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Coffee className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                    <div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        Weekly Living Spend
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Groceries, coffee, dining &amp; day-to-day spending
+                      </div>
+                    </div>
+                  </div>
+                  <span className="rounded-md bg-stone-100 px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-slate-900 dark:bg-slate-800 dark:text-white">
+                    {formatCurrency(weeklyLivingSpend, currency, { decimals: 0 })}/wk
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={600}
+                  step={5}
+                  value={weeklyLivingSpend}
+                  onChange={(e) => setWeeklyLivingSpend(Number(e.target.value))}
+                  aria-label="Weekly living spend slider"
+                  className="tideline-slider mt-2.5 w-full"
+                />
               </div>
 
               {/* Live 90-Day Forecast Preview Card */}

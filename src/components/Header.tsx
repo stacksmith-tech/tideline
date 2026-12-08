@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ClipboardPaste,
   Database,
+  Download,
   FilePlus2,
   KeyRound,
   Lock,
@@ -13,8 +14,10 @@ import {
   Sun,
   Wand2,
   Waves,
+  WifiOff,
 } from 'lucide-react';
 import { SAMPLE_PERSONAS, type SamplePersonaId } from '../data/samples';
+import { usePwaStatus } from '../pwa/registerSw';
 import type { PersistenceBackend } from '../types/contracts';
 import type { HorizonDays, ThemeMode } from '../types/domain';
 
@@ -63,6 +66,7 @@ export function Header({
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const personaRef = useRef<HTMLDivElement>(null);
   const privacyRef = useRef<HTMLDivElement>(null);
+  const pwa = usePwaStatus();
 
   useEffect(() => {
     function handleOutsideClick(e: MouseEvent) {
@@ -82,40 +86,56 @@ export function Header({
     ? currentPersonaMeta.name
     : transactionCount > 0
       ? 'My Local Ledger'
-      : 'Blank Workspace';
+      : 'My Forecast';
 
   return (
     <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0f1623]/85">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        {/* Brand + Privacy Badge + Persona Switcher */}
-        <div className="flex flex-wrap items-center gap-2.5 sm:gap-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-teal-600 to-sky-600 text-white shadow-xs ring-1 ring-teal-500/20">
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
+        {/* Brand + Privacy / Offline Badge + Persona Switcher */}
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
+          <div className="flex items-center gap-2">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-teal-600 to-sky-600 text-white shadow-xs ring-1 ring-teal-500/20">
               <Waves className="h-4 w-4" strokeWidth={2.4} />
             </div>
-            <div className="leading-none">
-              <span className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-                TideLine
-              </span>
-            </div>
+            <span className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-50">
+              TideLine
+            </span>
           </div>
 
-          {/* Live Privacy / Local Storage Badge */}
+          {/* Live Privacy / Offline Storage Badge */}
           <div className="relative" ref={privacyRef}>
             <button
               type="button"
               onClick={() => setPrivacyOpen((o) => !o)}
-              className="inline-flex items-center gap-1.5 rounded-full border border-teal-200/80 bg-teal-50/80 px-2.5 py-1 text-[11px] font-medium text-teal-800 transition hover:bg-teal-100/80 dark:border-teal-800/60 dark:bg-teal-950/50 dark:text-teal-300 dark:hover:bg-teal-900/50"
-              title="Local-first storage & zero-server privacy details"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                !pwa.isOnline
+                  ? 'border-amber-300/90 bg-amber-50/90 text-amber-800 hover:bg-amber-100/80 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300'
+                  : 'border-teal-200/80 bg-teal-50/80 text-teal-800 hover:bg-teal-100/80 dark:border-teal-800/60 dark:bg-teal-950/50 dark:text-teal-300 dark:hover:bg-teal-900/50'
+              }`}
+              title="Local-first storage, offline PWA & zero-server privacy details"
             >
-              <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
-              <ShieldCheck className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-              <span className="hidden sm:inline">100% Local ·</span>
-              <span>{BACKEND_LABEL[backend]}</span>
+              {!pwa.isOnline ? (
+                <>
+                  <WifiOff className="h-3 w-3 shrink-0 text-amber-600 dark:text-amber-400" />
+                  <span>Offline Mode</span>
+                </>
+              ) : (
+                <>
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500" />
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                  <span className="hidden md:inline">100% Local ·</span>
+                  <span>{BACKEND_LABEL[backend]}</span>
+                  {pwa.swReady && (
+                    <span className="hidden rounded bg-teal-100/90 px-1 py-0.2 text-[9px] font-semibold text-teal-800 xl:inline dark:bg-teal-900/70 dark:text-teal-200">
+                      Offline Ready
+                    </span>
+                  )}
+                </>
+              )}
             </button>
 
             {privacyOpen && (
-              <div className="absolute left-0 mt-2 w-80 rounded-xl border border-stone-200 bg-white p-4 shadow-xl ring-1 ring-slate-900/5 dark:border-slate-700/80 dark:bg-[#131c2e] dark:ring-white/5 z-50">
+              <div className="absolute left-0 z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-stone-200 bg-white p-4 shadow-xl ring-1 ring-slate-900/5 dark:border-slate-700/80 dark:bg-[#131c2e] dark:ring-white/5">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
                   <Lock className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
                   Zero-Cloud Local-First Architecture
@@ -131,6 +151,18 @@ export function Header({
                     </span>
                     <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
                       {BACKEND_LABEL[backend]}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                      <ShieldCheck className="h-3.5 w-3.5" /> Offline PWA
+                    </span>
+                    <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
+                      {!pwa.isOnline
+                        ? 'Running Offline'
+                        : pwa.swReady
+                          ? 'Offline Ready'
+                          : 'Local Browser'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">
@@ -155,13 +187,15 @@ export function Header({
               onClick={() => setPersonaOpen((o) => !o)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-stone-50/80 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-stone-100 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800"
             >
-              <Sparkles className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-              <span className="max-w-[170px] truncate">{personaButtonLabel}</span>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+              <span className="max-w-[125px] truncate sm:max-w-[170px]">
+                {personaButtonLabel}
+              </span>
+              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             </button>
 
             {personaOpen && (
-              <div className="absolute left-0 mt-2 w-80 rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl ring-1 ring-slate-900/5 dark:border-slate-700/80 dark:bg-[#131c2e] z-50">
+              <div className="absolute left-0 z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl ring-1 ring-slate-900/5 dark:border-slate-700/80 dark:bg-[#131c2e]">
                 <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                   Interactive Sample Personas
                 </div>
@@ -238,8 +272,8 @@ export function Header({
           </div>
         </div>
 
-        {/* Right Controls: Horizon, Theme, Backup, Import */}
-        <div className="flex items-center gap-2">
+        {/* Right Controls: Horizon, Theme, Install (PWA), Backup, 60s Setup, Paste/Import */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {/* Horizon Segmented Control */}
           <div
             className="inline-flex items-center rounded-lg border border-stone-200/90 bg-stone-100/70 p-0.5 dark:border-slate-800 dark:bg-slate-900/90"
@@ -253,7 +287,7 @@ export function Header({
                   key={h.value}
                   type="button"
                   onClick={() => onChangeHorizon(h.value)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium tabular-nums transition ${
+                  className={`rounded-md px-2 py-1 text-xs font-medium tabular-nums transition sm:px-2.5 ${
                     active
                       ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
                       : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -276,11 +310,25 @@ export function Header({
             {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
 
+          {/* Subtle PWA Install App button when browser offers install */}
+          {pwa.canInstall && (
+            <button
+              type="button"
+              onClick={() => void pwa.promptInstall()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200/90 bg-sky-50/90 px-2.5 py-1.5 text-xs font-semibold text-sky-800 transition hover:bg-sky-100 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Install App</span>
+            </button>
+          )}
+
           {/* Encrypted Backup Button */}
           <button
             type="button"
             onClick={onOpenBackup}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-stone-50 sm:px-3 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            aria-label="Encrypted Backup"
+            title="Encrypted Backup & Restore"
           >
             <KeyRound className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
             <span className="hidden sm:inline">Backup</span>
@@ -290,7 +338,7 @@ export function Header({
           <button
             type="button"
             onClick={onOpenQuickSetup}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200/90 bg-teal-50/90 px-3 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 dark:border-teal-800/80 dark:bg-teal-950/60 dark:text-teal-300 dark:hover:bg-teal-900/60"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200/90 bg-teal-50/90 px-2.5 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 sm:px-3 dark:border-teal-800/80 dark:bg-teal-950/60 dark:text-teal-300 dark:hover:bg-teal-900/60"
           >
             <Wand2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
             <span>60s Setup</span>
@@ -300,7 +348,7 @@ export function Header({
           <button
             type="button"
             onClick={onOpenImport}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-slate-800 sm:px-3 dark:bg-teal-600 dark:hover:bg-teal-500"
           >
             <ClipboardPaste className="h-3.5 w-3.5" />
             <span>Paste / Import</span>

@@ -1,15 +1,19 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ClipboardPaste, Sparkles, Wand2, Waves, X } from 'lucide-react';
+import { AffordabilityBar } from './components/AffordabilityBar';
 import { BackupModal } from './components/BackupModal';
 import { Header } from './components/Header';
 import { ImportModal } from './components/ImportModal';
 import { KpiStrip } from './components/KpiStrip';
 import { LowerWorkspace, type WorkspaceTab } from './components/LowerWorkspace';
+import { PlanCompareBar } from './components/PlanCompareBar';
 import { QuickSetupModal } from './components/QuickSetupModal';
+import { ReconcileModal } from './components/ReconcileModal';
 import { TimelineChart } from './components/TimelineChart';
 import { ToastContainer } from './components/ToastContainer';
 import { WhatIfPanel } from './components/WhatIfPanel';
-import { SAMPLE_PERSONAS } from './data/samples';
+import { SAMPLE_PERSONAS, todayIso } from './data/samples';
+import { generateCalendarIcs } from './engine';
 import { useTideLine } from './state/useTideLine';
 import type { IsoDate } from './types/domain';
 
@@ -17,10 +21,15 @@ export function App() {
   const {
     state,
     simulation,
+    savedPlans,
+    comparedPlanIds,
+    comparedPlans,
+    variableSpendEstimate,
     isReady,
     backend,
     existingFingerprints,
     toasts,
+    addToast,
     dismissToast,
     updateSettings,
     toggleTheme,
@@ -35,6 +44,11 @@ export function App() {
     toggleWhatIf,
     deleteWhatIfItem,
     shiftWhatIfDate,
+    toggleComparePlan,
+    saveCurrentPlan,
+    applySavedPlan,
+    deleteSavedPlan,
+    reconcileBalance,
     rerunDetection,
     importTransactions,
     exportBackup,
@@ -44,15 +58,45 @@ export function App() {
   const [quickSetupOpen, setQuickSetupOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('recurring');
   const [pinnedDate, setPinnedDate] = useState<IsoDate | null>(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const lowerWorkspaceRef = useRef<HTMLDivElement>(null);
 
+  const expectedBalanceToday = useMemo(() => {
+    const today = todayIso();
+    const todayPt = simulation.points.find((p) => p.date === today);
+    return todayPt ? todayPt.scenarioBalance : state.settings.startingBalance;
+  }, [simulation.points, state.settings.startingBalance]);
+
   const handleJumpToPriceHikes = () => {
     setActiveTab('recurring');
     lowerWorkspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleExportCalendar = () => {
+    const ics = generateCalendarIcs(simulation, {
+      includeBills: true,
+      includeCrunchAlerts: true,
+      calendarName: 'TideLine Bills & Alerts',
+    });
+    const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'tideline-bills-and-alerts.ics';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    addToast(
+      'Calendar (.ics) downloaded',
+      'Open tideline-bills-and-alerts.ics to add bill due dates & crunch alerts to Apple, Google, or Outlook Calendar.',
+      'success',
+    );
   };
 
   const activePersonaMeta = SAMPLE_PERSONAS.find(
@@ -75,7 +119,7 @@ export function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#fafaf9] text-slate-900 transition-colors dark:bg-[#090d16] dark:text-slate-100">
+    <div className="min-h-screen overflow-x-clip bg-[#fafaf9] text-slate-900 transition-colors dark:bg-[#090d16] dark:text-slate-100">
       <Header
         activePersona={state.settings.activePersona}
         horizonDays={state.settings.horizonDays}
@@ -98,7 +142,7 @@ export function App() {
         onOpenBackup={() => setBackupOpen(true)}
       />
 
-      <main className="mx-auto max-w-[1440px] space-y-5 px-4 py-5 sm:px-6">
+      <main className="mx-auto max-w-[1440px] space-y-4 px-3.5 py-4 sm:space-y-5 sm:px-6 sm:py-5">
         {/* Subtle Sample Persona Switcher Strip */}
         {activePersonaMeta && !bannerDismissed && (
           <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-stone-200/80 bg-white/90 px-4 py-2.5 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800/80 dark:bg-[#0f1623]/90">
@@ -108,8 +152,11 @@ export function App() {
                 Sample Sandbox
               </span>
               <span className="text-slate-600 dark:text-slate-300">
-                Exploring <strong className="font-semibold text-slate-900 dark:text-white">{activePersonaMeta.name}</strong> —{' '}
-                {activePersonaMeta.subtitle}.
+                Exploring{' '}
+                <strong className="font-semibold text-slate-900 dark:text-white">
+                  {activePersonaMeta.name}
+                </strong>{' '}
+                — {activePersonaMeta.subtitle}.
               </span>
             </div>
 
@@ -172,7 +219,7 @@ export function App() {
           </div>
         )}
 
-        {/* Executive KPI Ribbon */}
+        {/* Executive KPI Ribbon (Safe to Spend Today, Starting Balance + Check-In, Crunch, Net Impact) */}
         <KpiStrip
           settings={state.settings}
           simulation={simulation}
@@ -182,16 +229,47 @@ export function App() {
             updateSettings({ startingBalance })
           }
           onUpdateSafetyBuffer={(safetyBuffer) => updateSettings({ safetyBuffer })}
+          onOpenReconcile={() => setReconcileOpen(true)}
           onJumpToPriceHikes={handleJumpToPriceHikes}
           onSelectDate={(date) => setPinnedDate(date)}
         />
 
-        {/* Hero Simulation Workspace: Timeline Chart (8 cols) + What-If Studio (4 cols) */}
+        {/* "Can I Afford This?" Instant Checker Bar */}
+        <AffordabilityBar
+          settings={state.settings}
+          recurringRules={state.recurringRules}
+          whatIfItems={state.whatIfItems}
+          onAddWhatIf={(item) => {
+            upsertWhatIfItem(item);
+            addToast(
+              `Added "${item.title}" to What-If Studio`,
+              `Scheduled for ${item.startDate} — toggle or slide amount anytime.`,
+              'success',
+            );
+          }}
+        />
+
+        {/* Hero Simulation Workspace: Plan Compare + Timeline Chart (8 cols) + What-If Studio (4 cols) */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-          <div className="lg:col-span-8">
+          <div className="space-y-3.5 lg:col-span-8">
+            <PlanCompareBar
+              savedPlans={savedPlans}
+              comparedPlanIds={comparedPlanIds}
+              comparedPlans={comparedPlans}
+              currentSimulation={simulation}
+              currency={state.settings.currency}
+              onToggleCompare={toggleComparePlan}
+              onSavePlan={saveCurrentPlan}
+              onApplyPlan={(id) => void applySavedPlan(id)}
+              onDeletePlan={deleteSavedPlan}
+            />
+
             <TimelineChart
               simulation={simulation}
               recurringRules={state.recurringRules}
+              comparedPlans={comparedPlans}
+              weeklyVariableSpend={state.settings.weeklyVariableSpend ?? 0}
+              variableSpendEstimate={variableSpendEstimate}
               currency={state.settings.currency}
               theme={state.settings.theme}
               pinnedDate={pinnedDate}
@@ -199,6 +277,10 @@ export function App() {
               onUpdateSafetyBuffer={(safetyBuffer) =>
                 updateSettings({ safetyBuffer })
               }
+              onUpdateWeeklySpend={(weeklyVariableSpend) =>
+                updateSettings({ weeklyVariableSpend })
+              }
+              onExportCalendar={handleExportCalendar}
               onShiftRule={shiftRule}
               onResetRuleShift={resetRuleShift}
               onShiftWhatIf={shiftWhatIfDate}
@@ -238,10 +320,10 @@ export function App() {
         {/* Subtle Privacy Footer */}
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-4 pb-8 text-[11px] text-slate-400 dark:border-slate-800/70 dark:text-slate-500">
           <span>
-            TideLine — Local-first cash-flow & What-If simulator. Everything runs inside your browser.
+            TideLine — Local-first cash-flow &amp; What-If simulator. Everything runs inside your browser.
           </span>
           <span className="tabular-nums">
-            Zero cloud accounts · Zero Plaid tokens · Encrypted AES-256-GCM backups
+            Zero cloud accounts · Offline PWA · Encrypted AES-256-GCM backups
           </span>
         </footer>
       </main>
@@ -256,6 +338,16 @@ export function App() {
           setPinnedDate(null);
           await applyQuickSetup(payload);
         }}
+      />
+
+      {/* 5-Second Reconcile Balance Check-In Modal */}
+      <ReconcileModal
+        open={reconcileOpen}
+        onClose={() => setReconcileOpen(false)}
+        expectedBalance={expectedBalanceToday}
+        currency={state.settings.currency}
+        lastReconciledAt={state.settings.lastReconciledAt}
+        onReconcile={reconcileBalance}
       />
 
       {/* Smart Paste / CSV / OFX Import Modal */}

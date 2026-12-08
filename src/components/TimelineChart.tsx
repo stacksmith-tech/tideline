@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
+  CalendarPlus,
+  Coffee,
   GripHorizontal,
   GripVertical,
   Pin,
@@ -9,9 +11,11 @@ import {
   RotateCcw,
   ShieldAlert,
   Sparkles,
+  Wand2,
 } from 'lucide-react';
 import {
   formatCompactCurrency,
+  formatCurrency,
   formatCurrencyExact,
   formatFullDate,
   formatRelativeDay,
@@ -22,20 +26,27 @@ import {
 import type {
   DailyProjectionPoint,
   IsoDate,
+  PlanComparisonResult,
   RecurringRule,
   ScheduledEvent,
   SimulationResult,
   ThemeMode,
+  VariableSpendEstimate,
 } from '../types/domain';
 
 interface TimelineChartProps {
   simulation: SimulationResult;
   recurringRules: readonly RecurringRule[];
+  comparedPlans?: readonly PlanComparisonResult[];
+  weeklyVariableSpend: number;
+  variableSpendEstimate?: VariableSpendEstimate;
   currency: string;
   theme: ThemeMode;
   pinnedDate: IsoDate | null;
   onPinDate: (date: IsoDate | null) => void;
   onUpdateSafetyBuffer: (buffer: number) => void;
+  onUpdateWeeklySpend: (weeklySpend: number) => void;
+  onExportCalendar: () => void;
   onShiftRule: (ruleId: string, deltaDays: number) => void;
   onResetRuleShift: (ruleId: string) => void;
   onShiftWhatIf: (whatIfId: string, deltaDays: number) => void;
@@ -51,8 +62,6 @@ interface DragEventState {
   appliedDelta: number;
 }
 
-const PAD_LEFT = 62;
-const PAD_RIGHT = 24;
 const PAD_TOP = 24;
 const PAD_BOTTOM = 60;
 const RAIL_OFFSET_FROM_PLOT_BOTTOM = 16;
@@ -76,11 +85,16 @@ function computeNiceTicks(minVal: number, maxVal: number, count = 5): number[] {
 export function TimelineChart({
   simulation,
   recurringRules,
+  comparedPlans = [],
+  weeklyVariableSpend,
+  variableSpendEstimate,
   currency,
   theme,
   pinnedDate,
   onPinDate,
   onUpdateSafetyBuffer,
+  onUpdateWeeklySpend,
+  onExportCalendar,
   onShiftRule,
   onResetRuleShift,
   onShiftWhatIf,
@@ -111,7 +125,7 @@ export function TimelineChart({
     const update = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0) {
-        const height = rect.width < 540 ? 290 : 340;
+        const height = rect.width < 460 ? 260 : rect.width < 580 ? 295 : 340;
         setSize({ width: Math.round(rect.width), height });
       }
     };
@@ -121,10 +135,12 @@ export function TimelineChart({
     return () => observer.disconnect();
   }, []);
 
-  const plotWidth = Math.max(120, size.width - PAD_LEFT - PAD_RIGHT);
+  const padLeft = size.width < 460 ? 48 : 62;
+  const padRight = size.width < 460 ? 14 : 24;
+  const plotWidth = Math.max(120, size.width - padLeft - padRight);
   const plotHeight = Math.max(120, size.height - PAD_TOP - PAD_BOTTOM);
 
-  // Domain & scales
+  // Domain & scales (including compared plan curves so they never clip)
   const { yMin, yMax, yTicks } = useMemo(() => {
     let minV = Math.min(summary.safetyBuffer, summary.startBalance);
     let maxV = Math.max(summary.safetyBuffer, summary.startBalance);
@@ -134,7 +150,12 @@ export function TimelineChart({
       if (p.baselineBalance > maxV) maxV = p.baselineBalance;
       if (p.scenarioBalance > maxV) maxV = p.scenarioBalance;
     }
-    // Always keep $0 visible if balance dips within $400 of $0
+    for (const cp of comparedPlans) {
+      for (const p of cp.result.points) {
+        if (p.scenarioBalance < minV) minV = p.scenarioBalance;
+        if (p.scenarioBalance > maxV) maxV = p.scenarioBalance;
+      }
+    }
     if (minV < 400) minV = Math.min(minV, 0);
     const rawSpan = Math.max(400, maxV - minV);
     const paddedMin = minV - rawSpan * 0.14;
@@ -145,11 +166,11 @@ export function TimelineChart({
       yMax: Math.max(paddedMax, ticks[ticks.length - 1] ?? paddedMax),
       yTicks: ticks,
     };
-  }, [points, summary.safetyBuffer, summary.startBalance]);
+  }, [points, comparedPlans, summary.safetyBuffer, summary.startBalance]);
 
   const xForIndex = (idx: number) => {
-    if (points.length <= 1) return PAD_LEFT;
-    return PAD_LEFT + (idx / (points.length - 1)) * plotWidth;
+    if (points.length <= 1) return padLeft;
+    return padLeft + (idx / (points.length - 1)) * plotWidth;
   };
 
   const yForValue = (val: number) => {
@@ -168,15 +189,15 @@ export function TimelineChart({
     if (!svg || points.length <= 1) return 0;
     const rect = svg.getBoundingClientRect();
     const x = clientX - rect.left;
-    const ratio = (x - PAD_LEFT) / plotWidth;
+    const ratio = (x - padLeft) / plotWidth;
     const clamped = Math.max(0, Math.min(1, ratio));
     return Math.round(clamped * (points.length - 1));
   };
 
-  // Build SVG paths
-  const { baselinePath, scenarioPath, areaPath } = useMemo(() => {
+  // Build SVG paths for baseline, active scenario, and compared plans
+  const { baselinePath, scenarioPath, areaPath, comparedPaths } = useMemo(() => {
     if (points.length === 0) {
-      return { baselinePath: '', scenarioPath: '', areaPath: '' };
+      return { baselinePath: '', scenarioPath: '', areaPath: '', comparedPaths: [] };
     }
     const baseParts: string[] = [];
     const scenParts: string[] = [];
@@ -193,14 +214,35 @@ export function TimelineChart({
     const firstX = xForIndex(0).toFixed(1);
     const bottomY = (PAD_TOP + plotHeight).toFixed(1);
     const areaStr = `${scenStr} L${lastX},${bottomY} L${firstX},${bottomY} Z`;
-    return { baselinePath: baseStr, scenarioPath: scenStr, areaPath: areaStr };
+
+    const overlays = comparedPlans.map((cp) => {
+      const pts = cp.result.points;
+      const parts: string[] = [];
+      for (let i = 0; i < pts.length; i++) {
+        const x = xForIndex(Math.min(i, points.length - 1)).toFixed(1);
+        const y = yForValue(pts[i].scenarioBalance).toFixed(1);
+        parts.push(`${i === 0 ? 'M' : 'L'}${x},${y}`);
+      }
+      return {
+        plan: cp.plan,
+        points: pts,
+        path: parts.join(' '),
+      };
+    });
+
+    return {
+      baselinePath: baseStr,
+      scenarioPath: scenStr,
+      areaPath: areaStr,
+      comparedPaths: overlays,
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [points, plotWidth, plotHeight, yMin, yMax]);
+  }, [points, comparedPlans, padLeft, plotWidth, plotHeight, yMin, yMax]);
 
   // X-axis tick indices
   const xTickIndices = useMemo(() => {
     if (points.length <= 1) return [0];
-    const desiredCount = size.width < 520 ? 5 : size.width < 820 ? 7 : 9;
+    const desiredCount = size.width < 460 ? 4 : size.width < 640 ? 5 : size.width < 840 ? 7 : 9;
     const step = Math.max(1, Math.floor((points.length - 1) / (desiredCount - 1)));
     const indices: number[] = [];
     for (let i = 0; i < points.length; i += step) {
@@ -216,7 +258,6 @@ export function TimelineChart({
     return indices;
   }, [points.length, size.width]);
 
-  // Active inspected point: hovered > pinned > first crunch > next event day > day 0
   const pinnedIndex = useMemo(() => {
     if (!pinnedDate) return null;
     const idx = points.findIndex((p) => p.date === pinnedDate);
@@ -238,12 +279,10 @@ export function TimelineChart({
     activeCrosshairIndex !== null ? points[activeCrosshairIndex] : undefined;
   const breakdownPoint: DailyProjectionPoint | undefined = points[breakdownIndex];
 
-  // Key threshold Y coordinates
   const bufferY = yForValue(summary.safetyBuffer);
   const zeroY = yForValue(0);
   const showZeroLine = yMin <= 0 && yMax >= 0;
 
-  // Gradient stop percentages in userSpaceOnUse
   const bufferStopPct = Math.max(
     0,
     Math.min(100, ((bufferY - PAD_TOP) / plotHeight) * 100),
@@ -253,7 +292,7 @@ export function TimelineChart({
     Math.min(100, ((zeroY - PAD_TOP) / plotHeight) * 100),
   );
 
-  // Pointer handlers for chart scrubbing
+  // Pointer handlers
   const handlePlotPointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
     if (isDraggingBuffer) {
       const svg = svgRef.current;
@@ -295,8 +334,8 @@ export function TimelineChart({
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     if (
-      x >= PAD_LEFT - 10 &&
-      x <= PAD_LEFT + plotWidth + 10 &&
+      x >= padLeft - 10 &&
+      x <= padLeft + plotWidth + 10 &&
       y >= PAD_TOP - 8 &&
       y <= PAD_TOP + plotHeight + 30
     ) {
@@ -338,8 +377,8 @@ export function TimelineChart({
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     if (
-      x < PAD_LEFT ||
-      x > PAD_LEFT + plotWidth ||
+      x < padLeft ||
+      x > padLeft + plotWidth ||
       y < PAD_TOP ||
       y > PAD_TOP + plotHeight + 28
     ) {
@@ -377,24 +416,22 @@ export function TimelineChart({
     svgRef.current?.setPointerCapture(e.pointerId);
   };
 
-  // Event rail points (days that have >= 1 scheduled event)
   const eventDays = useMemo(() => {
     return points
       .map((p, idx) => ({ point: p, idx }))
       .filter(({ point }) => point.events.length > 0);
   }, [points]);
 
-  // Compute smart HUD placement when hovering
+  const hudWidth = Math.min(236, Math.max(180, size.width - 24));
   const hudLeftPx = useMemo(() => {
     if (activeCrosshairIndex === null) return 0;
     const cx = xForIndex(activeCrosshairIndex);
-    const hudWidth = 236;
-    if (cx + hudWidth + 20 > size.width) {
+    if (cx + hudWidth + 16 > size.width) {
       return Math.max(8, cx - hudWidth - 14);
     }
     return cx + 14;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCrosshairIndex, size.width, plotWidth, points.length]);
+  }, [activeCrosshairIndex, size.width, hudWidth, padLeft, plotWidth, points.length]);
 
   const strokeSafe = isDark ? '#14b8a6' : '#0d9488';
   const strokeCrunch = isDark ? '#f59e0b' : '#d97706';
@@ -403,33 +440,111 @@ export function TimelineChart({
   const gridColor = isDark ? 'rgba(51, 65, 85, 0.45)' : 'rgba(226, 232, 240, 0.8)';
   const axisTextColor = isDark ? '#94a3b8' : '#64748b';
 
+  const topCategoriesText =
+    variableSpendEstimate && variableSpendEstimate.byCategory.length > 0
+      ? variableSpendEstimate.byCategory
+          .slice(0, 3)
+          .map((c) => `${c.category} ${formatCurrency(c.weeklyAverage, currency, { decimals: 0 })}/wk`)
+          .join(' · ')
+      : null;
+
   return (
     <div className="flex flex-col rounded-2xl border border-stone-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800/90 dark:bg-[#0f1623]">
-      {/* Chart Header & Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 px-5 py-3.5 dark:border-slate-800/80">
+      {/* Chart Header, Legend & Calendar Export */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-100 px-4 py-3.5 sm:px-5 dark:border-slate-800/80">
         <div>
           <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-50">
             Cash-Flow Forecast
           </h2>
           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Hover to scrub · Click any day to pin · Drag bill markers horizontally to reschedule
+            Hover to scrub · Tap a day to pin · Drag bill markers to reschedule
           </p>
         </div>
 
-        {/* Crisp Legend */}
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-4 rounded-full bg-teal-600 dark:bg-teal-400" />
-            Simulated
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Crisp Legend */}
+          <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-0.5 w-3.5 rounded-full bg-teal-600 dark:bg-teal-400" />
+              Simulated
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3.5 border-t-[1.5px] border-dashed border-slate-400" />
+              Baseline
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3.5 border-t-[1.5px] border-dashed border-amber-500" />
+              Buffer
+            </span>
+            {comparedPlans.map(({ plan }) => (
+              <span key={plan.id} className="inline-flex items-center gap-1.5">
+                <span
+                  className="h-0.5 w-3.5 rounded-full"
+                  style={{ backgroundColor: plan.color }}
+                />
+                <span className="max-w-[110px] truncate">{plan.name}</span>
+              </span>
+            ))}
+          </div>
+
+          {/* 1-Click .ics Calendar Export */}
+          <button
+            type="button"
+            onClick={onExportCalendar}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-stone-50/80 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/60 dark:hover:text-teal-300"
+            title="Download upcoming bills & cash-crunch reminders (.ics)"
+          >
+            <CalendarPlus className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+            <span>Calendar .ics</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Weekly Living Spend Compact Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-100/90 bg-stone-50/50 px-4 py-2.5 sm:px-5 dark:border-slate-800/80 dark:bg-slate-900/35">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
+            <Coffee className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+            Weekly Living Spend
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-4 border-t-[1.5px] border-dashed border-slate-400" />
-            Baseline
+          <span className="rounded-md bg-white px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-slate-900 ring-1 ring-stone-200/80 dark:bg-slate-800 dark:text-white dark:ring-slate-700">
+            {formatCurrency(weeklyVariableSpend, currency, { decimals: 0 })}/wk
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-4 border-t-[1.5px] border-dashed border-amber-500" />
-            Safety Buffer
-          </span>
+          {weeklyVariableSpend > 0 && (
+            <span className="hidden text-[11px] tabular-nums text-slate-400 sm:inline">
+              (~{formatCurrency((weeklyVariableSpend * 52) / 12, currency, { decimals: 0 })}/mo groceries, dining &amp; daily)
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-1 items-center justify-end gap-2.5 sm:flex-initial">
+          <input
+            type="range"
+            min={0}
+            max={600}
+            step={5}
+            value={Math.min(600, weeklyVariableSpend)}
+            onChange={(e) => onUpdateWeeklySpend(Number(e.target.value))}
+            aria-label="Weekly living spend allowance"
+            className="tideline-slider w-32 sm:w-44"
+          />
+          {variableSpendEstimate && variableSpendEstimate.weeklyAverage > 0 && (
+            <button
+              type="button"
+              onClick={() => onUpdateWeeklySpend(variableSpendEstimate.weeklyAverage)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-teal-200/80 bg-teal-50/70 px-2 py-1 text-[11px] font-semibold text-teal-800 transition hover:bg-teal-100 dark:border-teal-800/70 dark:bg-teal-950/50 dark:text-teal-300"
+              title={
+                topCategoriesText
+                  ? `Estimated from non-recurring outflows: ${topCategoriesText}`
+                  : 'Auto-estimate from your non-recurring transactions'
+              }
+            >
+              <Wand2 className="h-3 w-3" />
+              <span>
+                Auto ({formatCurrency(variableSpendEstimate.weeklyAverage, currency, { decimals: 0 })})
+              </span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -461,19 +576,19 @@ export function TimelineChart({
       {/* Main SVG Plot Container */}
       <div
         ref={containerRef}
-        className="relative w-full select-none px-2 pt-2"
+        className="relative w-full select-none overflow-hidden px-1 pt-2 sm:px-2"
       >
         <svg
           ref={svgRef}
           width={size.width}
           height={size.height}
           viewBox={`0 0 ${size.width} ${size.height}`}
-          className={`block w-full overflow-visible ${
+          className={`block w-full ${
             isDraggingBuffer
-              ? 'cursor-ns-resize'
+              ? 'cursor-ns-resize touch-none'
               : dragEvent
-                ? 'cursor-ew-resize'
-                : 'cursor-crosshair'
+                ? 'cursor-ew-resize touch-none'
+                : 'cursor-crosshair touch-pan-y'
           }`}
           onPointerMove={handlePlotPointerMove}
           onPointerUp={handlePlotPointerUp}
@@ -486,7 +601,6 @@ export function TimelineChart({
           onClick={handlePlotClick}
         >
           <defs>
-            {/* Dynamic vertical stroke gradient aligned to safetyBuffer and $0 */}
             <linearGradient
               id="tideline-curve-stroke"
               gradientUnits="userSpaceOnUse"
@@ -503,7 +617,6 @@ export function TimelineChart({
               <stop offset="100%" stopColor={strokeOverdraft} />
             </linearGradient>
 
-            {/* Dynamic subtle area fill under simulated curve */}
             <linearGradient
               id="tideline-area-fill"
               gradientUnits="userSpaceOnUse"
@@ -541,10 +654,10 @@ export function TimelineChart({
             </linearGradient>
           </defs>
 
-          {/* Subtle Crunch Band (between safetyBuffer and 0) */}
+          {/* Subtle Crunch Band */}
           {bufferY < PAD_TOP + plotHeight && (
             <rect
-              x={PAD_LEFT}
+              x={padLeft}
               y={Math.max(PAD_TOP, bufferY)}
               width={plotWidth}
               height={Math.max(
@@ -557,10 +670,10 @@ export function TimelineChart({
             />
           )}
 
-          {/* Subtle Overdraft Danger Band (below $0) */}
+          {/* Subtle Overdraft Danger Band */}
           {showZeroLine && zeroY < PAD_TOP + plotHeight && (
             <rect
-              x={PAD_LEFT}
+              x={padLeft}
               y={Math.max(PAD_TOP, zeroY)}
               width={plotWidth}
               height={Math.max(0, PAD_TOP + plotHeight - Math.max(PAD_TOP, zeroY))}
@@ -576,19 +689,19 @@ export function TimelineChart({
             return (
               <g key={tick}>
                 <line
-                  x1={PAD_LEFT}
-                  x2={PAD_LEFT + plotWidth}
+                  x1={padLeft}
+                  x2={padLeft + plotWidth}
                   y1={y}
                   y2={y}
                   stroke={gridColor}
                   strokeWidth={1}
                 />
                 <text
-                  x={PAD_LEFT - 10}
+                  x={padLeft - 8}
                   y={y + 3.5}
                   textAnchor="end"
                   fill={axisTextColor}
-                  fontSize="11"
+                  fontSize={size.width < 460 ? '10' : '11'}
                   className="tabular-nums font-medium"
                 >
                   {formatCompactCurrency(tick, currency)}
@@ -601,8 +714,8 @@ export function TimelineChart({
           {showZeroLine && (
             <g pointerEvents="none">
               <line
-                x1={PAD_LEFT}
-                x2={PAD_LEFT + plotWidth}
+                x1={padLeft}
+                x2={padLeft + plotWidth}
                 y1={zeroY}
                 y2={zeroY}
                 stroke={strokeOverdraft}
@@ -611,9 +724,9 @@ export function TimelineChart({
                 strokeDasharray="3 3"
               />
               <rect
-                x={PAD_LEFT + 6}
+                x={padLeft + 6}
                 y={zeroY - 10}
-                width={52}
+                width={50}
                 height={18}
                 rx={5}
                 fill={isDark ? '#2a0f18' : '#fff1f2'}
@@ -621,7 +734,7 @@ export function TimelineChart({
                 strokeOpacity={0.4}
               />
               <text
-                x={PAD_LEFT + 32}
+                x={padLeft + 31}
                 y={zeroY + 2.5}
                 textAnchor="middle"
                 fill={strokeOverdraft}
@@ -653,6 +766,24 @@ export function TimelineChart({
             />
           )}
 
+          {/* Compared Saved Plan Overlay Curves */}
+          {comparedPaths.map(({ plan, path }) =>
+            path ? (
+              <path
+                key={plan.id}
+                d={path}
+                fill="none"
+                stroke={plan.color}
+                strokeWidth={2.1}
+                strokeOpacity={0.9}
+                strokeDasharray="8 3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                pointerEvents="none"
+              />
+            ) : null,
+          )}
+
           {/* Simulated What-If Solid Curve */}
           {scenarioPath && (
             <path
@@ -670,8 +801,8 @@ export function TimelineChart({
           {bufferY >= PAD_TOP - 8 && bufferY <= PAD_TOP + plotHeight + 8 && (
             <g>
               <line
-                x1={PAD_LEFT}
-                x2={PAD_LEFT + plotWidth}
+                x1={padLeft}
+                x2={padLeft + plotWidth}
                 y1={bufferY}
                 y2={bufferY}
                 stroke={strokeCrunch}
@@ -680,18 +811,17 @@ export function TimelineChart({
                 strokeOpacity={isDraggingBuffer ? 0.95 : 0.75}
                 pointerEvents="none"
               />
-              {/* Draggable Pill Handle on Right Edge */}
               <g
                 onPointerDown={beginBufferDrag}
-                className="cursor-ns-resize"
+                className="cursor-ns-resize touch-none"
                 role="slider"
                 aria-label="Safety buffer threshold"
                 aria-valuenow={summary.safetyBuffer}
               >
                 <rect
-                  x={PAD_LEFT + plotWidth - 104}
+                  x={padLeft + plotWidth - 102}
                   y={Math.max(PAD_TOP - 4, Math.min(PAD_TOP + plotHeight - 16, bufferY - 11))}
-                  width={104}
+                  width={102}
                   height={22}
                   rx={11}
                   fill={isDark ? '#271a06' : '#fffbeb'}
@@ -699,7 +829,7 @@ export function TimelineChart({
                   strokeWidth={isDraggingBuffer ? 2 : 1.25}
                 />
                 <text
-                  x={PAD_LEFT + plotWidth - 52}
+                  x={padLeft + plotWidth - 51}
                   y={
                     Math.max(PAD_TOP - 4, Math.min(PAD_TOP + plotHeight - 16, bufferY - 11)) +
                     14.5
@@ -716,10 +846,10 @@ export function TimelineChart({
             </g>
           )}
 
-          {/* Event Marker Rail along the bottom of the plot */}
+          {/* Event Marker Rail */}
           <line
-            x1={PAD_LEFT}
-            x2={PAD_LEFT + plotWidth}
+            x1={padLeft}
+            x2={padLeft + plotWidth}
             y1={PAD_TOP + plotHeight + RAIL_OFFSET_FROM_PLOT_BOTTOM}
             y2={PAD_TOP + plotHeight + RAIL_OFFSET_FROM_PLOT_BOTTOM}
             stroke={gridColor}
@@ -731,8 +861,9 @@ export function TimelineChart({
             const cy = PAD_TOP + plotHeight + RAIL_OFFSET_FROM_PLOT_BOTTOM;
             const net = point.scenarioInflows - point.scenarioOutflows;
             const hasWhatIf = point.events.some((ev) => ev.isWhatIf);
-            const primaryDraggable = point.events.find((ev) => ev.draggable && ev.amount < 0)
-              ?? point.events.find((ev) => ev.draggable);
+            const primaryDraggable =
+              point.events.find((ev) => ev.draggable && ev.amount < 0) ??
+              point.events.find((ev) => ev.draggable);
             const isSelected = idx === breakdownIndex;
 
             const fill = hasWhatIf
@@ -759,19 +890,10 @@ export function TimelineChart({
                     ? (e) => beginEventDrag(e, primaryDraggable, idx)
                     : undefined
                 }
-                className={primaryDraggable ? 'cursor-ew-resize' : 'cursor-pointer'}
+                className={primaryDraggable ? 'cursor-ew-resize touch-none' : 'cursor-pointer'}
               >
-                {/* Invisible generous hit target for effortless dragging */}
                 <circle cx={cx} cy={cy} r={10} fill="transparent" />
-                {isSelected && (
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r={9}
-                    fill={fill}
-                    fillOpacity={0.18}
-                  />
-                )}
+                {isSelected && <circle cx={cx} cy={cy} r={9} fill={fill} fillOpacity={0.18} />}
                 <circle
                   cx={cx}
                   cy={cy}
@@ -808,7 +930,7 @@ export function TimelineChart({
                       : 'middle'
                 }
                 fill={axisTextColor}
-                fontSize="11"
+                fontSize={size.width < 460 ? '10' : '11'}
                 className="tabular-nums"
               >
                 {formatShortDate(p.date)}
@@ -816,7 +938,7 @@ export function TimelineChart({
             );
           })}
 
-          {/* Pinned Date Vertical Marker (when pinned and hovering elsewhere) */}
+          {/* Pinned Date Vertical Marker */}
           {pinnedIndex !== null && hoverIndex !== null && pinnedIndex !== hoverIndex && (
             <line
               x1={xForIndex(pinnedIndex)}
@@ -830,7 +952,7 @@ export function TimelineChart({
             />
           )}
 
-          {/* Active Hover / Pin Crosshair & Glowing Point Markers */}
+          {/* Active Hover / Pin Crosshair & Point Markers */}
           {activePoint && activeCrosshairIndex !== null && (
             <g pointerEvents="none">
               <line
@@ -850,6 +972,22 @@ export function TimelineChart({
                 stroke={isDark ? '#0f1623' : '#ffffff'}
                 strokeWidth={1.5}
               />
+              {/* Compared Plan Dots */}
+              {comparedPaths.map(({ plan, points: cpPts }) => {
+                const cpPt = cpPts[activeCrosshairIndex];
+                if (!cpPt) return null;
+                return (
+                  <circle
+                    key={plan.id}
+                    cx={xForIndex(activeCrosshairIndex)}
+                    cy={yForValue(cpPt.scenarioBalance)}
+                    r={4.2}
+                    fill={plan.color}
+                    stroke={isDark ? '#0f1623' : '#ffffff'}
+                    strokeWidth={1.5}
+                  />
+                );
+              })}
               {/* Simulated Dot */}
               <circle
                 cx={xForIndex(activeCrosshairIndex)}
@@ -885,8 +1023,8 @@ export function TimelineChart({
         {/* Floating Hover Inspector HUD */}
         {hoverIndex !== null && activePoint && !isDraggingBuffer && !dragEvent && (
           <div
-            style={{ left: `${hudLeftPx}px`, top: '16px' }}
-            className="pointer-events-none absolute z-20 w-[236px] rounded-xl border border-stone-200/90 bg-white/95 p-3 shadow-lg backdrop-blur-md dark:border-slate-700/80 dark:bg-[#131c2e]/95"
+            style={{ left: `${hudLeftPx}px`, top: '16px', width: `${hudWidth}px` }}
+            className="pointer-events-none absolute z-20 rounded-xl border border-stone-200/90 bg-white/95 p-3 shadow-lg backdrop-blur-md dark:border-slate-700/80 dark:bg-[#131c2e]/95"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -916,6 +1054,27 @@ export function TimelineChart({
                   {formatCurrencyExact(activePoint.baselineBalance, currency)}
                 </span>
               </div>
+              {comparedPaths.map(({ plan, points: cpPts }) => {
+                const pt = cpPts[hoverIndex];
+                if (!pt) return null;
+                return (
+                  <div
+                    key={plan.id}
+                    className="flex items-center justify-between gap-2"
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                      <span
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: plan.color }}
+                      />
+                      <span className="truncate">{plan.name}</span>
+                    </span>
+                    <span className="shrink-0 font-mono font-semibold tabular-nums text-slate-800 dark:text-slate-100">
+                      {formatCurrencyExact(pt.scenarioBalance, currency)}
+                    </span>
+                  </div>
+                );
+              })}
               {Math.abs(activePoint.delta) >= 0.01 && (
                 <div className="flex items-center justify-between border-t border-stone-100 pt-1 dark:border-slate-800">
                   <span className="text-slate-500 dark:text-slate-400">What-If Delta</span>
@@ -966,7 +1125,7 @@ export function TimelineChart({
 
       {/* Pinned / Focused Day Inspector & Direct Reschedule Card */}
       {breakdownPoint && (
-        <div className="border-t border-stone-100 bg-stone-50/55 px-5 py-3.5 rounded-b-2xl dark:border-slate-800/80 dark:bg-slate-900/40">
+        <div className="rounded-b-2xl border-t border-stone-100 bg-stone-50/55 px-4 py-3.5 sm:px-5 dark:border-slate-800/80 dark:bg-slate-900/40">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -1011,13 +1170,31 @@ export function TimelineChart({
               ) : null}
             </div>
 
-            <div className="flex items-center gap-3 text-xs tabular-nums">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs tabular-nums">
               <span className="text-slate-500 dark:text-slate-400">
                 Balance:{' '}
                 <strong className="font-mono font-semibold text-slate-900 dark:text-white">
                   {formatCurrencyExact(breakdownPoint.scenarioBalance, currency)}
                 </strong>
               </span>
+              {comparedPaths.map(({ plan, points: cpPts }) => {
+                const pt = cpPts[breakdownIndex];
+                if (!pt) return null;
+                return (
+                  <span
+                    key={plan.id}
+                    className="inline-flex items-center gap-1 text-[11px] text-slate-500 dark:text-slate-400"
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: plan.color }}
+                    />
+                    <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                      {formatCurrency(pt.scenarioBalance, currency, { decimals: 0 })}
+                    </span>
+                  </span>
+                );
+              })}
               {Math.abs(breakdownPoint.delta) >= 0.01 && (
                 <span
                   className={`font-mono font-medium ${
@@ -1034,7 +1211,7 @@ export function TimelineChart({
 
           {breakdownPoint.events.length === 0 ? (
             <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-              No bills or inflows scheduled on this day. Click any event dot on the chart rail to inspect or reschedule bills.
+              No bills or inflows scheduled on this day. Tap any event dot on the chart rail to inspect or reschedule bills.
             </p>
           ) : (
             <div className="mt-2.5 space-y-1.5">
@@ -1068,7 +1245,7 @@ export function TimelineChart({
                       {ev.draggable && (
                         <span
                           onPointerDown={(e) => beginEventDrag(e, ev, breakdownIndex)}
-                          className="cursor-ew-resize rounded p-0.5 text-slate-400 hover:bg-stone-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                          className="cursor-ew-resize touch-none rounded p-0.5 text-slate-400 hover:bg-stone-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
                           title="Drag horizontally across timeline to reschedule"
                         >
                           <GripVertical className="h-3.5 w-3.5" />
