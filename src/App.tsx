@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
-import { Sparkles, Upload, Waves, X } from 'lucide-react';
+import { ClipboardPaste, Sparkles, Wand2, Waves, X } from 'lucide-react';
 import { BackupModal } from './components/BackupModal';
 import { Header } from './components/Header';
 import { ImportModal } from './components/ImportModal';
 import { KpiStrip } from './components/KpiStrip';
 import { LowerWorkspace, type WorkspaceTab } from './components/LowerWorkspace';
+import { QuickSetupModal } from './components/QuickSetupModal';
 import { TimelineChart } from './components/TimelineChart';
 import { ToastContainer } from './components/ToastContainer';
 import { WhatIfPanel } from './components/WhatIfPanel';
@@ -25,6 +26,7 @@ export function App() {
     toggleTheme,
     loadPersona,
     startBlank,
+    applyQuickSetup,
     upsertRule,
     deleteRule,
     shiftRule,
@@ -39,6 +41,7 @@ export function App() {
     restoreBackup,
   } = useTideLine();
 
+  const [quickSetupOpen, setQuickSetupOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('recurring');
@@ -90,6 +93,7 @@ export function App() {
         }}
         onChangeHorizon={(horizonDays) => updateSettings({ horizonDays })}
         onToggleTheme={toggleTheme}
+        onOpenQuickSetup={() => setQuickSetupOpen(true)}
         onOpenImport={() => setImportOpen(true)}
         onOpenBackup={() => setBackupOpen(true)}
       />
@@ -132,11 +136,19 @@ export function App() {
               })}
               <button
                 type="button"
+                onClick={() => setQuickSetupOpen(true)}
+                className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400"
+              >
+                <Wand2 className="h-3 w-3" />
+                Set Up Mine (60s)
+              </button>
+              <button
+                type="button"
                 onClick={() => setImportOpen(true)}
                 className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-100 dark:border-teal-800/70 dark:bg-teal-950/50 dark:text-teal-300"
               >
-                <Upload className="h-3 w-3" />
-                Import My Bank
+                <ClipboardPaste className="h-3 w-3" />
+                Paste / Import
               </button>
               <button
                 type="button"
@@ -234,7 +246,19 @@ export function App() {
         </footer>
       </main>
 
-      {/* Smart CSV/OFX Import Modal */}
+      {/* 60-Second Guided Quick Setup Wizard */}
+      <QuickSetupModal
+        open={quickSetupOpen}
+        onClose={() => setQuickSetupOpen(false)}
+        currency={state.settings.currency}
+        theme={state.settings.theme}
+        onComplete={async (payload) => {
+          setPinnedDate(null);
+          await applyQuickSetup(payload);
+        }}
+      />
+
+      {/* Smart Paste / CSV / OFX Import Modal */}
       <ImportModal
         open={importOpen}
         onClose={() => setImportOpen(false)}

@@ -17,6 +17,12 @@ import {
   computeTransactionFingerprint,
   deduplicateTransactions,
 } from './fingerprint';
+import {
+  parsePastedBankText,
+  getSamplePastedBankText,
+  type PasteParseOptions,
+  type PastedBankPreview,
+} from './paste';
 
 export {
   parseCsvRaw,
@@ -27,7 +33,11 @@ export {
   inferCategory,
   computeTransactionFingerprint,
   deduplicateTransactions,
+  parsePastedBankText,
+  getSamplePastedBankText,
 };
+
+export type { PasteParseOptions, PastedBankPreview };
 
 function isOfxContent(fileName: string, content: string): boolean {
   if (/\.(ofx|qfx)$/i.test(fileName.trim())) {

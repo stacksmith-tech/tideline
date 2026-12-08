@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
+  ClipboardPaste,
   Database,
   FilePlus2,
   KeyRound,
@@ -10,7 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
   Sun,
-  Upload,
+  Wand2,
   Waves,
 } from 'lucide-react';
 import { SAMPLE_PERSONAS, type SamplePersonaId } from '../data/samples';
@@ -27,6 +28,7 @@ interface HeaderProps {
   onStartBlank: () => void;
   onChangeHorizon: (days: HorizonDays) => void;
   onToggleTheme: () => void;
+  onOpenQuickSetup: () => void;
   onOpenImport: () => void;
   onOpenBackup: () => void;
 }
@@ -53,6 +55,7 @@ export function Header({
   onStartBlank,
   onChangeHorizon,
   onToggleTheme,
+  onOpenQuickSetup,
   onOpenImport,
   onOpenBackup,
 }: HeaderProps) {
@@ -201,12 +204,23 @@ export function Header({
                   type="button"
                   onClick={() => {
                     setPersonaOpen(false);
+                    onOpenQuickSetup();
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-teal-700 transition hover:bg-teal-50/80 dark:text-teal-300 dark:hover:bg-teal-950/50"
+                >
+                  <Wand2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                  Set Up Mine (60s Guided Setup)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPersonaOpen(false);
                     onOpenImport();
                   }}
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-stone-50 dark:text-slate-200 dark:hover:bg-slate-800/70"
                 >
-                  <Upload className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                  Import My Bank CSV / OFX…
+                  <ClipboardPaste className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                  Paste from Bank / Upload CSV…
                 </button>
                 <button
                   type="button"
@@ -272,14 +286,24 @@ export function Header({
             <span className="hidden sm:inline">Backup</span>
           </button>
 
-          {/* Primary Import CSV/OFX Button */}
+          {/* 60-Second Guided Setup Button */}
+          <button
+            type="button"
+            onClick={onOpenQuickSetup}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200/90 bg-teal-50/90 px-3 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 dark:border-teal-800/80 dark:bg-teal-950/60 dark:text-teal-300 dark:hover:bg-teal-900/60"
+          >
+            <Wand2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+            <span>60s Setup</span>
+          </button>
+
+          {/* Primary Paste / Import Button */}
           <button
             type="button"
             onClick={onOpenImport}
             className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-500"
           >
-            <Upload className="h-3.5 w-3.5" />
-            <span>Import CSV/OFX</span>
+            <ClipboardPaste className="h-3.5 w-3.5" />
+            <span>Paste / Import</span>
           </button>
         </div>
       </div>

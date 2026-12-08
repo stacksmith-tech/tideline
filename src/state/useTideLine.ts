@@ -42,6 +42,12 @@ export interface ImportOptions {
   newStartingBalance?: number;
 }
 
+export interface QuickSetupPayload {
+  startingBalance: number;
+  safetyBuffer: number;
+  recurringRules: RecurringRule[];
+}
+
 const DEFAULT_SETTINGS: AppSettings = {
   startingBalance: 0,
   balanceAsOfDate: todayIso(),
@@ -294,6 +300,40 @@ export function useTideLine() {
       'info',
     );
   }, [state.settings.horizonDays, state.settings.currency, state.settings.theme, addToast]);
+
+  const applyQuickSetup = useCallback(
+    async (payload: QuickSetupPayload) => {
+      const nextState: FullAppState = {
+        settings: {
+          startingBalance: Math.round(payload.startingBalance * 100) / 100,
+          balanceAsOfDate: todayIso(),
+          safetyBuffer: Math.max(0, Math.round(payload.safetyBuffer * 100) / 100),
+          horizonDays: state.settings.horizonDays,
+          currency: state.settings.currency,
+          activePersona: null,
+          theme: state.settings.theme,
+        },
+        transactions: [],
+        recurringRules: payload.recurringRules,
+        whatIfItems: [],
+        priceHikes: [],
+      };
+      setState(nextState);
+      try {
+        await storeRef.current?.replaceAllData(nextState);
+      } catch (err) {
+        console.error('Failed to persist quick setup:', err);
+      }
+      const incomeCount = payload.recurringRules.filter((r) => r.amount > 0).length;
+      const billCount = payload.recurringRules.filter((r) => r.amount < 0).length;
+      addToast(
+        'Your personal forecast is live!',
+        `Configured ${incomeCount} income stream${incomeCount === 1 ? '' : 's'} and ${billCount} recurring bill${billCount === 1 ? '' : 's'} in local SQLite.`,
+        'success',
+      );
+    },
+    [state.settings.horizonDays, state.settings.currency, state.settings.theme, addToast],
+  );
 
   const upsertRule = useCallback((rule: RecurringRule) => {
     setState((prev) => {
@@ -590,6 +630,7 @@ export function useTideLine() {
     toggleTheme,
     loadPersona,
     startBlank,
+    applyQuickSetup,
     upsertRule,
     deleteRule,
     shiftRule,
