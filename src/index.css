@@ -8,22 +8,24 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco,
     Consolas, "Liberation Mono", "Courier New", monospace;
 
-  --color-tide-50: #f0f9ff;
-  --color-tide-100: #e0f2fe;
-  --color-tide-200: #bae6fd;
-  --color-tide-500: #0ea5e9;
-  --color-tide-600: #0284c7;
-  --color-tide-700: #0369a1;
-  --color-tide-900: #0c4a6e;
+  --color-tide-50: #f0fdfa;
+  --color-tide-100: #ccfbf1;
+  --color-tide-200: #99f6e4;
+  --color-tide-500: #14b8a6;
+  --color-tide-600: #0d9488;
+  --color-tide-700: #0f766e;
+  --color-tide-900: #134e4a;
 
+  --color-canvas-light: #fafaf9;
   --color-surface-light: #ffffff;
-  --color-surface-subtle-light: #f8fafc;
-  --color-surface-dark: #0f172a;
-  --color-surface-subtle-dark: #020617;
+  --color-surface-subtle-light: #f5f5f4;
+  --color-canvas-dark: #090d16;
+  --color-surface-dark: #0f1623;
+  --color-surface-subtle-dark: #151e2e;
 
-  --color-crunch: #f59e0b;
-  --color-overdraft: #ef4444;
-  --color-inflow: #10b981;
+  --color-crunch: #d97706;
+  --color-overdraft: #e11d48;
+  --color-inflow: #0d9488;
 }
 
 @layer base {
@@ -32,11 +34,23 @@
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
   }
 
   body {
     margin: 0;
     min-height: 100vh;
+    background-color: var(--color-canvas-light);
+    color: #0f172a;
+  }
+
+  html.dark body {
+    background-color: var(--color-canvas-dark);
+    color: #f1f5f9;
   }
 }
 
@@ -48,13 +62,65 @@
 .font-money {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums lining-nums;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
+}
+
+/* Tactile range slider styling for What-If scenario studio */
+input[type="range"].tideline-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  background: #e2e8f0;
+  outline: none;
+  cursor: pointer;
+}
+
+html.dark input[type="range"].tideline-slider {
+  background: #1e293b;
+}
+
+input[type="range"].tideline-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #0d9488;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+html.dark input[type="range"].tideline-slider::-webkit-slider-thumb {
+  background: #14b8a6;
+  border-color: #0f1623;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+}
+
+input[type="range"].tideline-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.12);
+}
+
+input[type="range"].tideline-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 9999px;
+  background: #0d9488;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.25);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+html.dark input[type="range"].tideline-slider::-moz-range-thumb {
+  background: #14b8a6;
+  border-color: #0f1623;
 }
 
 /* Subtle custom scrollbars for data tables and panels */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 ::-webkit-scrollbar-track {
