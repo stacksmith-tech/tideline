@@ -28,6 +28,10 @@ import { Header } from './components/Header';
 import { ImportModal } from './components/ImportModal';
 import { KpiStrip } from './components/KpiStrip';
 import { LowerWorkspace, type WorkspaceTab } from './components/LowerWorkspace';
+import {
+  MobileTabBar,
+  type MobilePrimaryTab,
+} from './components/MobileTabBar';
 import { PlanCompareBar } from './components/PlanCompareBar';
 import { QuickSetupModal } from './components/QuickSetupModal';
 import { ReconcileModal } from './components/ReconcileModal';
@@ -40,6 +44,7 @@ import { ToastContainer } from './components/ToastContainer';
 import { WhatIfPanel } from './components/WhatIfPanel';
 import { SAMPLE_PERSONAS, todayIso } from './data/samples';
 import { generateCalendarIcs } from './engine';
+import { formatCurrency } from './state/format';
 import { useTideLine } from './state/useTideLine';
 import type { IsoDate, SmartNudge } from './types/domain';
 
@@ -106,6 +111,9 @@ export function App() {
 
   const [forecastView, setForecastView] = useState<ForecastViewMode>('curve');
   const [activeTab, setActiveTab] = useState<WorkspaceTab>('insights');
+  const [mobileTab, setMobileTab] = useState<MobilePrimaryTab>('forecast');
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [whatIfComposerSignal, setWhatIfComposerSignal] = useState(0);
   const [pinnedDate, setPinnedDate] = useState<IsoDate | null>(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
@@ -153,6 +161,7 @@ export function App() {
 
   const handleJumpToTab = useCallback((tab: WorkspaceTab) => {
     setActiveTab(tab);
+    setMobileTab('insights');
     lowerWorkspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, []);
 
@@ -242,7 +251,10 @@ export function App() {
         subtitle: 'Inspect daily balances & bills on a 7-column calendar',
         keywords: 'calendar month grid schedule',
         icon: <CalendarDays className="h-4 w-4" />,
-        onSelect: () => setForecastView('calendar'),
+        onSelect: () => {
+          setForecastView('calendar');
+          setMobileTab('forecast');
+        },
       },
       {
         id: 'view-curve',
@@ -251,7 +263,10 @@ export function App() {
         subtitle: 'Interactive 60fps balance line with drag-reschedule',
         keywords: 'chart curve graph timeline',
         icon: <Activity className="h-4 w-4" />,
-        onSelect: () => setForecastView('curve'),
+        onSelect: () => {
+          setForecastView('curve');
+          setMobileTab('forecast');
+        },
       },
       {
         id: 'tab-insights',
@@ -468,118 +483,165 @@ export function App() {
         onOpenQuickSetup={() => setQuickSetupOpen(true)}
         onOpenImport={() => setImportOpen(true)}
         onOpenBackup={() => setBackupOpen(true)}
+        onOpenShareCard={() => setShareOpen(true)}
+        onExportCalendar={handleExportCalendar}
       />
 
-      <main className="mx-auto max-w-[1440px] space-y-4 px-3.5 py-4 sm:space-y-5 sm:px-6 sm:py-5">
-        {/* Subtle Sample Persona Switcher Strip */}
+      <main className="mx-auto max-w-[1440px] space-y-4 px-3.5 pt-3.5 pb-24 sm:space-y-5 sm:px-6 sm:pt-5 md:pb-10">
+        {/* Subtle Sample Persona Switcher Strip (ultra-compact single row on mobile) */}
         {activePersonaMeta && !bannerDismissed && (
-          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-stone-200/80 bg-white/90 px-4 py-2.5 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.02)] dark:border-slate-800/80 dark:bg-[#0f1623]/90">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
-                <Sparkles className="h-3 w-3" />
-                Sample Sandbox
-              </span>
-              <span className="text-slate-600 dark:text-slate-300">
-                Exploring{' '}
-                <strong className="font-semibold text-slate-900 dark:text-white">
-                  {activePersonaMeta.name}
-                </strong>{' '}
-                — {activePersonaMeta.subtitle}.
-              </span>
+          <>
+            {/* Mobile compact single-row sandbox pill */}
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-white/95 px-3 py-2 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.02)] md:hidden dark:border-slate-800/80 dark:bg-[#0f1623]/95">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                  Sample: <strong className="font-semibold text-slate-900 dark:text-white">{state.settings.activePersona === 'sam' ? 'Sam' : 'Alex'}</strong>
+                </span>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setQuickSetupOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-semibold text-white dark:bg-teal-500"
+                >
+                  <Wand2 className="h-3 w-3" />
+                  60s Setup
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBannerDismissed(true)}
+                  className="rounded-lg p-1 text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800"
+                  aria-label="Dismiss sandbox banner"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {SAMPLE_PERSONAS.map((persona) => {
-                const isCurrent = persona.id === state.settings.activePersona;
-                return (
-                  <button
-                    key={persona.id}
-                    type="button"
-                    onClick={() => {
-                      setPinnedDate(null);
-                      void loadPersona(persona.id);
-                    }}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-                      isCurrent
-                        ? 'bg-slate-900 text-white dark:bg-slate-700'
-                        : 'border border-stone-200 bg-stone-50 text-slate-600 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    {persona.id === 'alex' ? 'Alex (Renter)' : 'Sam (Freelancer)'}
-                  </button>
-                );
-              })}
-              <button
-                type="button"
-                onClick={() => setQuickSetupOpen(true)}
-                className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400"
-              >
-                <Wand2 className="h-3 w-3" />
-                Set Up Mine (60s)
-              </button>
-              <button
-                type="button"
-                onClick={() => setImportOpen(true)}
-                className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-100 dark:border-teal-800/70 dark:bg-teal-950/50 dark:text-teal-300"
-              >
-                <ClipboardPaste className="h-3 w-3" />
-                Paste / Import
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setPinnedDate(null);
-                  void startBlank();
-                }}
-                className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 transition hover:bg-stone-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
-              >
-                Start Blank
-              </button>
-              <button
-                type="button"
-                onClick={() => setBannerDismissed(true)}
-                className="ml-0.5 rounded p-1 text-slate-400 transition hover:bg-stone-100 hover:text-slate-600 dark:hover:bg-slate-800"
-                aria-label="Dismiss sandbox banner"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
+            {/* Desktop full sandbox switcher bar */}
+            <div className="hidden flex-wrap items-center justify-between gap-2.5 rounded-xl border border-stone-200/80 bg-white/90 px-4 py-2.5 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.02)] md:flex dark:border-slate-800/80 dark:bg-[#0f1623]/90">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
+                  <Sparkles className="h-3 w-3" />
+                  Sample Sandbox
+                </span>
+                <span className="text-slate-600 dark:text-slate-300">
+                  Exploring{' '}
+                  <strong className="font-semibold text-slate-900 dark:text-white">
+                    {activePersonaMeta.name}
+                  </strong>{' '}
+                  — {activePersonaMeta.subtitle}.
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                {SAMPLE_PERSONAS.map((persona) => {
+                  const isCurrent = persona.id === state.settings.activePersona;
+                  return (
+                    <button
+                      key={persona.id}
+                      type="button"
+                      onClick={() => {
+                        setPinnedDate(null);
+                        void loadPersona(persona.id);
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+                        isCurrent
+                          ? 'bg-slate-900 text-white dark:bg-slate-700'
+                          : 'border border-stone-200 bg-stone-50 text-slate-600 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      {persona.id === 'alex' ? 'Alex (Renter)' : 'Sam (Freelancer)'}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setQuickSetupOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400"
+                >
+                  <Wand2 className="h-3 w-3" />
+                  Set Up Mine (60s)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-100 dark:border-teal-800/70 dark:bg-teal-950/50 dark:text-teal-300"
+                >
+                  <ClipboardPaste className="h-3 w-3" />
+                  Paste / Import
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinnedDate(null);
+                    void startBlank();
+                  }}
+                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 transition hover:bg-stone-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  Start Blank
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBannerDismissed(true)}
+                  className="ml-0.5 rounded p-1 text-slate-400 transition hover:bg-stone-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                  aria-label="Dismiss sandbox banner"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
-          </div>
+          </>
         )}
 
-        {/* Executive KPI Ribbon */}
-        <KpiStrip
-          settings={state.settings}
-          simulation={simulation}
-          whatIfItems={state.whatIfItems}
-          priceHikes={state.priceHikes}
-          onUpdateStartingBalance={(startingBalance) =>
-            updateSettings({ startingBalance })
+        {/* Executive KPI Ribbon + Affordability Bar (Forecast tab on mobile; always visible on md+) */}
+        <div
+          className={
+            mobileTab === 'forecast'
+              ? 'space-y-3.5 sm:space-y-5'
+              : 'hidden md:block md:space-y-5'
           }
-          onUpdateSafetyBuffer={(safetyBuffer) => updateSettings({ safetyBuffer })}
-          onOpenReconcile={() => setReconcileOpen(true)}
-          onJumpToPriceHikes={() => handleJumpToTab('recurring')}
-          onSelectDate={(date) => setPinnedDate(date)}
-        />
+        >
+          <KpiStrip
+            settings={state.settings}
+            simulation={simulation}
+            whatIfItems={state.whatIfItems}
+            priceHikes={state.priceHikes}
+            onUpdateStartingBalance={(startingBalance) =>
+              updateSettings({ startingBalance })
+            }
+            onUpdateSafetyBuffer={(safetyBuffer) => updateSettings({ safetyBuffer })}
+            onOpenReconcile={() => setReconcileOpen(true)}
+            onJumpToPriceHikes={() => handleJumpToTab('recurring')}
+            onSelectDate={(date) => setPinnedDate(date)}
+          />
 
-        {/* "Can I Afford This?" Instant Checker Bar */}
-        <AffordabilityBar
-          settings={state.settings}
-          recurringRules={state.recurringRules}
-          whatIfItems={state.whatIfItems}
-          onAddWhatIf={(item) => {
-            upsertWhatIfItem(item);
-            addToast(
-              `Added "${item.title}" to What-If Studio`,
-              `Scheduled for ${item.startDate} — toggle or slide amount anytime.`,
-              'success',
-            );
-          }}
-        />
+          {/* "Can I Afford This?" Instant Checker Bar */}
+          <AffordabilityBar
+            settings={state.settings}
+            recurringRules={state.recurringRules}
+            whatIfItems={state.whatIfItems}
+            onAddWhatIf={(item) => {
+              upsertWhatIfItem(item);
+              addToast(
+                `Added "${item.title}" to What-If Studio`,
+                `Scheduled for ${item.startDate} — toggle or slide amount anytime.`,
+                'success',
+              );
+            }}
+          />
+        </div>
 
         {/* Hero Simulation Workspace: Plan Compare + Forecast (Curve/Calendar) + What-If Studio */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
-          <div className="space-y-3.5 lg:col-span-8">
+          <div
+            className={
+              mobileTab === 'forecast'
+                ? 'space-y-3.5 lg:col-span-8'
+                : 'hidden md:block md:space-y-3.5 lg:col-span-8'
+            }
+          >
             <PlanCompareBar
               savedPlans={savedPlans}
               comparedPlanIds={comparedPlanIds}
@@ -618,11 +680,66 @@ export function App() {
             />
           </div>
 
-          <div className="lg:col-span-4">
+          <div
+            className={
+              mobileTab === 'whatifs'
+                ? 'space-y-3 lg:col-span-4'
+                : 'hidden md:block lg:col-span-4'
+            }
+          >
+            {/* Mobile-only Sticky Live Impact Mini-Bar while sliding What-Ifs */}
+            <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.25rem)] z-20 grid grid-cols-3 gap-2 rounded-2xl border border-stone-200/90 bg-white/95 p-2.5 text-center shadow-sm backdrop-blur-md md:hidden dark:border-slate-700/80 dark:bg-[#0f1623]/95">
+              <div>
+                <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                  Safe Today
+                </div>
+                <div className="font-mono text-sm font-bold tabular-nums text-teal-700 dark:text-teal-300">
+                  {formatCurrency(simulation.summary.safeToSpendToday, state.settings.currency, {
+                    decimals: 0,
+                  })}
+                </div>
+              </div>
+              <div className="border-x border-stone-200/80 dark:border-slate-800">
+                <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                  {state.settings.horizonDays}d Low
+                </div>
+                <div
+                  className={`font-mono text-sm font-bold tabular-nums ${
+                    simulation.summary.scenarioMinBalance < 0
+                      ? 'text-rose-600 dark:text-rose-400'
+                      : simulation.summary.scenarioMinBalance < state.settings.safetyBuffer
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : 'text-slate-900 dark:text-white'
+                  }`}
+                >
+                  {formatCurrency(simulation.summary.scenarioMinBalance, state.settings.currency, {
+                    decimals: 0,
+                  })}
+                </div>
+              </div>
+              <div>
+                <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                  Crunch
+                </div>
+                <div
+                  className={`font-mono text-sm font-bold tabular-nums ${
+                    simulation.summary.crunchDayCount === 0
+                      ? 'text-teal-700 dark:text-teal-400'
+                      : 'text-amber-700 dark:text-amber-400'
+                  }`}
+                >
+                  {simulation.summary.crunchDayCount === 0
+                    ? 'All Clear'
+                    : `${simulation.summary.crunchDayCount}d`}
+                </div>
+              </div>
+            </div>
+
             <WhatIfPanel
               items={state.whatIfItems}
               referenceDate={state.settings.balanceAsOfDate}
               currency={state.settings.currency}
+              openComposerSignal={whatIfComposerSignal}
               onToggle={toggleWhatIf}
               onUpsert={upsertWhatIfItem}
               onDelete={deleteWhatIfItem}
@@ -631,7 +748,10 @@ export function App() {
         </div>
 
         {/* Lower Tabbed Workspace: Insights + Recurring & Hikes + Transactions */}
-        <div ref={lowerWorkspaceRef}>
+        <div
+          ref={lowerWorkspaceRef}
+          className={mobileTab === 'insights' ? 'block' : 'hidden md:block'}
+        >
           <LowerWorkspace
             activeTab={activeTab}
             onChangeTab={setActiveTab}
@@ -738,6 +858,29 @@ export function App() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         commands={commands}
+      />
+
+      {/* Native iOS Fixed Bottom Tab Bar + Quick Actions Sheet (Mobile Only) */}
+      <MobileTabBar
+        activeTab={mobileTab}
+        activeWhatIfCount={state.whatIfItems.filter((w) => w.enabled).length}
+        nudgeCount={insights.smartNudges.length}
+        quickAddOpen={quickAddOpen}
+        onSelectTab={(tab) => {
+          setMobileTab(tab);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onToggleQuickAdd={setQuickAddOpen}
+        onQuickReconcile={() => setReconcileOpen(true)}
+        onQuickImport={() => setImportOpen(true)}
+        onQuickSetup={() => setQuickSetupOpen(true)}
+        onQuickAddWhatIf={() => {
+          setMobileTab('whatifs');
+          setWhatIfComposerSignal((n) => n + 1);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
+        onOpenAccounts={() => setAccountsOpen(true)}
+        onOpenBackup={() => setBackupOpen(true)}
       />
 
       {/* Floating Toasts */}

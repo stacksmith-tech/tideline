@@ -44,6 +44,7 @@
   body {
     margin: 0;
     min-height: 100vh;
+    min-height: 100dvh;
     overflow-x: clip;
     background-color: var(--color-canvas-light);
     color: #0f172a;
@@ -52,6 +53,21 @@
   html.dark body {
     background-color: var(--color-canvas-dark);
     color: #f1f5f9;
+  }
+
+  button,
+  a,
+  [role="button"] {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Prevent iOS Safari auto-zoom on form field focus (<768px) */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 
@@ -116,6 +132,23 @@ input[type="range"].tideline-slider::-moz-range-thumb {
 html.dark input[type="range"].tideline-slider::-moz-range-thumb {
   background: #14b8a6;
   border-color: #0f1623;
+}
+
+/* Effortless thumb dragging on iPhone / touch devices */
+@media (max-width: 767px), (pointer: coarse) {
+  input[type="range"].tideline-slider {
+    height: 8px;
+  }
+
+  input[type="range"].tideline-slider::-webkit-slider-thumb {
+    width: 24px;
+    height: 24px;
+  }
+
+  input[type="range"].tideline-slider::-moz-range-thumb {
+    width: 24px;
+    height: 24px;
+  }
 }
 
 /* Subtle custom scrollbars for data tables and panels */

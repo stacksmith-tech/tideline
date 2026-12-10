@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Calendar,
   CreditCard,
@@ -29,6 +29,7 @@ interface WhatIfPanelProps {
   items: readonly WhatIfItem[];
   referenceDate: IsoDate;
   currency: string;
+  openComposerSignal?: number;
   onToggle: (id: string) => void;
   onUpsert: (item: WhatIfItem) => void;
   onDelete: (id: string) => void;
@@ -100,11 +101,18 @@ export function WhatIfPanel({
   items,
   referenceDate,
   currency,
+  openComposerSignal = 0,
   onToggle,
   onUpsert,
   onDelete,
 }: WhatIfPanelProps) {
   const [composerOpen, setComposerOpen] = useState(false);
+
+  useEffect(() => {
+    if (openComposerSignal > 0) {
+      setComposerOpen(true);
+    }
+  }, [openComposerSignal]);
 
   // Composer form state
   const [type, setType] = useState<WhatIfType>('one_time');
@@ -385,7 +393,7 @@ export function WhatIfPanel({
       )}
 
       {/* Scenario Cards List */}
-      <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 max-h-[540px]">
+      <div className="flex-1 space-y-2.5 overflow-y-auto p-3.5 md:max-h-[540px]">
         {items.length === 0 ? (
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-stone-200 py-10 px-4 text-center dark:border-slate-800">
             <Sparkles className="h-6 w-6 text-slate-300 dark:text-slate-600" />

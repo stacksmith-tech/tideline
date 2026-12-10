@@ -121,7 +121,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-950/55 px-4 pt-[10vh] backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-xs sm:items-start sm:px-4 sm:pt-[10vh]"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
@@ -129,7 +129,8 @@ export function CommandPalette({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[75vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-2xl dark:border-slate-700/80 dark:bg-[#0f1623]">
+      <div className="flex max-h-[85dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-stone-200/90 bg-white shadow-2xl sm:max-h-[75vh] sm:rounded-2xl dark:border-slate-700/80 dark:bg-[#0f1623]">
+        <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-stone-300 sm:hidden dark:bg-slate-700" />
         {/* Search Input */}
         <div className="flex items-center gap-2.5 border-b border-stone-100 px-4 py-3 dark:border-slate-800">
           <Search className="h-4 w-4 shrink-0 text-slate-400" />
@@ -219,7 +220,7 @@ export function CommandPalette({
         </div>
 
         {/* Footer Hints */}
-        <div className="flex items-center justify-between border-t border-stone-100 bg-stone-50/70 px-4 py-2 text-[10px] text-slate-400 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-500">
+        <div className="flex items-center justify-between border-t border-stone-100 bg-stone-50/70 px-4 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[10px] text-slate-400 sm:pb-2 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-500">
           <span>↑↓ Navigate · ↵ Run · Esc Close</span>
           <span className="font-mono">⌘K / Ctrl+K</span>
         </div>

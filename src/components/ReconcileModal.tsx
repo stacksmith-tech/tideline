@@ -69,7 +69,7 @@ export function ReconcileModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="reconcile-modal-title"
@@ -77,7 +77,8 @@ export function ReconcileModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-2xl dark:border-slate-700/80 dark:bg-[#0f1623]">
+      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-stone-200/90 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-700/80 dark:bg-[#0f1623]">
+        <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-stone-300 sm:hidden dark:bg-slate-700" />
         <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-400">
@@ -105,7 +106,7 @@ export function ReconcileModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 p-5">
+        <form onSubmit={handleSubmit} className="space-y-4 px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5">
           {/* Expected Balance Reference */}
           <div className="flex items-center justify-between rounded-xl border border-stone-200/80 bg-stone-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/60">
             <div>

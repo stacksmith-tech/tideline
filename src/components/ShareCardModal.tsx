@@ -417,7 +417,7 @@ export function ShareCardModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="share-card-title"
@@ -425,7 +425,8 @@ export function ShareCardModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-2xl dark:border-slate-700/80 dark:bg-[#0f1623]">
+      <div className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-stone-200/90 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-700/80 dark:bg-[#0f1623]">
+        <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-stone-300 sm:hidden dark:bg-slate-700" />
         {/* Header */}
         <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4 sm:px-6 dark:border-slate-800">
           <div className="flex items-center gap-2.5">
@@ -512,7 +513,7 @@ export function ShareCardModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end gap-2 border-t border-stone-100 bg-stone-50/70 px-5 py-3.5 sm:px-6 dark:border-slate-800 dark:bg-slate-900/60">
+        <div className="flex items-center justify-end gap-2 border-t border-stone-100 bg-stone-50/70 px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-3.5 dark:border-slate-800 dark:bg-slate-900/60">
           <button
             type="button"
             onClick={onClose}

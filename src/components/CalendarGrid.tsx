@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -58,6 +58,7 @@ export function CalendarGrid({
   }, [simulation.points]);
 
   const [monthIdx, setMonthIdx] = useState(0);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   // Keep index in bounds if horizon shrinks; also jump to pinnedDate's month if pinned
   useEffect(() => {
@@ -87,8 +88,34 @@ export function CalendarGrid({
   const canPrev = monthIdx > 0;
   const canNext = monthIdx < availableMonths.length - 1;
 
+  const handleTouchStart = (e: React.TouchEvent) => {
+    const t = e.touches[0];
+    if (!t) return;
+    touchStartRef.current = { x: t.clientX, y: t.clientY };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    const t = e.changedTouches[0];
+    if (!start || !t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+      if (dx < 0 && canNext) {
+        setMonthIdx((i) => Math.min(availableMonths.length - 1, i + 1));
+      } else if (dx > 0 && canPrev) {
+        setMonthIdx((i) => Math.max(0, i - 1));
+      }
+    }
+  };
+
   return (
-    <div className="px-3 py-3 sm:px-5 sm:py-4">
+    <div
+      className="px-3 py-3 sm:px-5 sm:py-4"
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
+    >
       {/* Month Navigation + Summary Pills */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 pb-3">
         <div className="flex items-center gap-1.5">
@@ -261,6 +288,10 @@ export function CalendarGrid({
           );
         })}
       </div>
+
+      <p className="mt-2 text-center text-[10px] text-slate-400 sm:hidden dark:text-slate-500">
+        Swipe months · Tap day to inspect
+      </p>
     </div>
   );
 }

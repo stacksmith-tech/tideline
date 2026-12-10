@@ -452,7 +452,7 @@ export function QuickSetupModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="quick-setup-title"
@@ -460,7 +460,8 @@ export function QuickSetupModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-2xl dark:border-slate-700/80 dark:bg-[#0f1623]">
+      <div className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-stone-200/90 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-700/80 dark:bg-[#0f1623]">
+        <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-stone-300 sm:hidden dark:bg-slate-700" />
         {/* Header & Stepper */}
         <div className="border-b border-stone-100 px-6 pt-4 pb-4 dark:border-slate-800">
           <div className="flex items-start justify-between gap-3">
@@ -1218,7 +1219,7 @@ export function QuickSetupModal({
         </div>
 
         {/* Footer Navigation */}
-        <div className="flex items-center justify-between gap-2 border-t border-stone-100 bg-stone-50/70 px-6 py-3.5 dark:border-slate-800 dark:bg-slate-900/60">
+        <div className="flex items-center justify-between gap-2 border-t border-stone-100 bg-stone-50/70 px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3.5 dark:border-slate-800 dark:bg-slate-900/60">
           <div>
             {step > 1 ? (
               <button
