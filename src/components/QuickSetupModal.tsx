@@ -7,6 +7,7 @@ import {
   Car,
   Check,
   CheckCircle2,
+  ClipboardPaste,
   Coffee,
   CreditCard,
   Home,
@@ -20,13 +21,15 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { addDaysIso, nextMonthlyDayIso, todayIso } from '../data/samples';
 import { runProjection } from '../engine';
 import {
+  addDaysIso,
   formatCompactCurrency,
   formatCurrency,
   formatShortDate,
   formatSignedCurrency,
+  nextMonthlyDayIso,
+  todayIso,
 } from '../state/format';
 import type { QuickSetupPayload } from '../state/useTideLine';
 import type {
@@ -39,7 +42,9 @@ import type {
 
 interface QuickSetupModalProps {
   open: boolean;
+  isFirstRun?: boolean;
   onClose: () => void;
+  onSwitchToImport?: () => void;
   currency: string;
   theme: ThemeMode;
   onComplete: (payload: QuickSetupPayload) => Promise<void> | void;
@@ -151,7 +156,9 @@ function monthlyMultiplier(cadence: Cadence): number {
 
 export function QuickSetupModal({
   open,
+  isFirstRun = false,
   onClose,
+  onSwitchToImport,
   currency,
   theme,
   onComplete,
@@ -474,10 +481,14 @@ export function QuickSetupModal({
                   id="quick-setup-title"
                   className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-50"
                 >
-                  60-Second Personal Forecast Setup
+                  {isFirstRun
+                    ? 'Welcome to TideLine — 60-Second Cash-Flow Setup'
+                    : '60-Second Personal Forecast Setup'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  No bank login or CSV download needed — stored 100% locally in your browser.
+                  {isFirstRun
+                    ? '100% local in your browser · No bank login or PDF uploads required'
+                    : 'No bank login or CSV download needed — stored 100% locally in your browser.'}
                 </p>
               </div>
             </div>
@@ -1219,8 +1230,8 @@ export function QuickSetupModal({
         </div>
 
         {/* Footer Navigation */}
-        <div className="flex items-center justify-between gap-2 border-t border-stone-100 bg-stone-50/70 px-6 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:pb-3.5 dark:border-slate-800 dark:bg-slate-900/60">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-100 bg-stone-50/70 px-5 pt-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-3.5 dark:border-slate-800 dark:bg-slate-900/60">
+          <div className="flex flex-wrap items-center gap-2">
             {step > 1 ? (
               <button
                 type="button"
@@ -1231,13 +1242,31 @@ export function QuickSetupModal({
                 Back
               </button>
             ) : (
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-lg px-3 py-2 text-xs font-medium text-slate-500 transition hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-              >
-                Cancel
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-lg px-2.5 py-2 text-xs font-medium text-slate-500 transition hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                >
+                  {isFirstRun ? 'Skip' : 'Cancel'}
+                </button>
+                {isFirstRun && onSwitchToImport && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onSwitchToImport();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-semibold text-teal-700 transition hover:bg-teal-50 dark:text-teal-400 dark:hover:bg-teal-950/50"
+                  >
+                    <ClipboardPaste className="h-3.5 w-3.5" />
+                    <span>
+                      <span className="hidden sm:inline">Prefer pasting? </span>
+                      Paste / Import →
+                    </span>
+                  </button>
+                )}
+              </>
             )}
           </div>
 

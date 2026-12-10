@@ -11,11 +11,11 @@ import {
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
-import { todayIso } from '../data/samples';
 import {
   formatCurrency,
   formatShortDate,
   formatSignedCurrency,
+  todayIso,
 } from '../state/format';
 import type {
   AppSettings,

@@ -3,19 +3,12 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardPaste,
-  Download,
   Eraser,
-  FileSpreadsheet,
   Lock,
   Sparkles,
   Upload,
   X,
 } from 'lucide-react';
-import {
-  generateSampleCsv,
-  generateSampleOfx,
-  type SamplePersonaId,
-} from '../data/samples';
 import {
   getSamplePastedBankText,
   parsePastedBankText,
@@ -43,7 +36,6 @@ interface ImportModalProps {
   initialTab?: ImportModalTab;
   onClose: () => void;
   existingFingerprints: ReadonlySet<string>;
-  activePersona: string | null;
   referenceDate: IsoDate;
   currentBalance: number;
   currency: string;
@@ -61,24 +53,11 @@ const LAYOUT_LABELS: Record<PastedBankPreview['detectedLayout'], string> = {
   empty: 'Waiting for paste',
 };
 
-function triggerFileDownload(fileName: string, content: string, mimeType: string) {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-}
-
 export function ImportModal({
   open,
   initialTab = 'paste',
   onClose,
   existingFingerprints,
-  activePersona,
   referenceDate,
   currentBalance,
   currency,
@@ -106,8 +85,6 @@ export function ImportModal({
   const [balanceInput, setBalanceInput] = useState(String(currentBalance));
   const [isImporting, setIsImporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const personaId: SamplePersonaId = activePersona === 'sam' ? 'sam' : 'alex';
 
   useEffect(() => {
     if (open) {
@@ -215,21 +192,6 @@ export function ImportModal({
     setPastedText(getSamplePastedBankText(referenceDate));
   };
 
-  const handleTestOverlapImport = () => {
-    const sample = generateSampleCsv(personaId, referenceDate, 'overlap');
-    loadFileText(sample.fileName, sample.content);
-  };
-
-  const handleDownloadSampleCsv = () => {
-    const sample = generateSampleCsv(personaId, referenceDate, 'overlap');
-    triggerFileDownload(sample.fileName, sample.content, sample.mimeType);
-  };
-
-  const handleDownloadSampleOfx = () => {
-    const sample = generateSampleOfx(personaId, referenceDate, 'overlap');
-    triggerFileDownload(sample.fileName, sample.content, sample.mimeType);
-  };
-
   const updateMapping = (patch: Partial<CsvColumnMapping>) => {
     if (!effectiveMapping) return;
     setMappingOverride({ ...effectiveMapping, ...patch });
@@ -280,6 +242,7 @@ export function ImportModal({
     >
       <div className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-stone-200/90 bg-white shadow-2xl sm:rounded-2xl dark:border-slate-700/80 dark:bg-[#0f1623]">
         <div className="mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-stone-300 sm:hidden dark:bg-slate-700" />
+
         {/* Modal Header + Segmented Tabs */}
         <div className="border-b border-stone-100 px-6 pt-4 pb-3.5 dark:border-slate-800">
           <div className="flex items-start justify-between gap-3">
@@ -359,9 +322,7 @@ export function ImportModal({
             </div>
           )}
 
-          {/* ============================================================== */}
-          {/* TAB 1: PASTE FROM BANK PAGE                                    */}
-          {/* ============================================================== */}
+          {/* TAB 1: PASTE FROM BANK PAGE */}
           {activeTab === 'paste' && (
             <div className="space-y-4">
               {/* 3-Step Visual Tip Strip */}
@@ -379,15 +340,19 @@ export function ImportModal({
                     2
                   </span>
                   <span className="text-slate-700 dark:text-slate-200">
-                    Highlight &amp; copy recent transactions (<kbd className="rounded bg-white/80 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200">Ctrl+C</kbd>)
+                    Highlight &amp; copy recent transactions (
+                    <kbd className="rounded bg-white/80 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                      Ctrl+C
+                    </kbd>
+                    )
                   </span>
                 </div>
                 <div className="flex items-start gap-2">
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-teal-600 text-[10px] font-bold text-white">
                     3
                   </span>
-                  <span className="inline-flex items-start gap-1 text-slate-700 dark:text-slate-200">
-                    <span>Paste below — 100% local, never uploaded</span>
+                  <span className="text-slate-700 dark:text-slate-200">
+                    Paste below — 100% local, never uploaded
                   </span>
                 </div>
               </div>
@@ -406,10 +371,10 @@ export function ImportModal({
                     <button
                       type="button"
                       onClick={handleTrySamplePaste}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-2.5 py-1 text-xs font-semibold text-white shadow-2xs transition hover:bg-teal-700"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200 bg-teal-50/80 px-2.5 py-1 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 dark:border-teal-800 dark:bg-teal-950/60 dark:text-teal-300"
                     >
                       <Sparkles className="h-3.5 w-3.5" />
-                      Try Sample Bank Paste
+                      Try Sample Paste
                     </button>
                     {pastedText && (
                       <button
@@ -477,7 +442,6 @@ export function ImportModal({
               {/* Live Parsed Paste Preview */}
               {pastePreview && (
                 <div className="space-y-3">
-                  {/* Dedupe Summary */}
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/90 bg-stone-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/70">
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <CheckCircle2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />
@@ -510,7 +474,6 @@ export function ImportModal({
                     </div>
                   )}
 
-                  {/* Preview Table */}
                   <div className="overflow-x-auto rounded-xl border border-stone-200/80 dark:border-slate-800">
                     <table className="w-full border-collapse text-left text-xs">
                       <thead>
@@ -601,45 +564,9 @@ export function ImportModal({
             </div>
           )}
 
-          {/* ============================================================== */}
-          {/* TAB 2: UPLOAD CSV / OFX                                        */}
-          {/* ============================================================== */}
+          {/* TAB 2: UPLOAD CSV / OFX */}
           {activeTab === 'file' && (
             <div className="space-y-4">
-              {/* Quick Sample & Demo Strip */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-teal-200/70 bg-teal-50/60 px-4 py-3 dark:border-teal-900/60 dark:bg-teal-950/30">
-                <div className="flex items-center gap-2 text-xs text-teal-900 dark:text-teal-200">
-                  <Sparkles className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
-                  <span>Want to test smart deduplication right away?</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleTestOverlapImport}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition hover:bg-teal-700"
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5" />
-                    Test Overlap Import Now
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadSampleCsv}
-                    className="inline-flex items-center gap-1 rounded-lg border border-teal-300/80 bg-white px-2.5 py-1.5 text-xs font-medium text-teal-800 transition hover:bg-teal-50 dark:border-teal-800 dark:bg-slate-900 dark:text-teal-300"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Sample CSV
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDownloadSampleOfx}
-                    className="inline-flex items-center gap-1 rounded-lg border border-teal-300/80 bg-white px-2.5 py-1.5 text-xs font-medium text-teal-800 transition hover:bg-teal-50 dark:border-teal-800 dark:bg-slate-900 dark:text-teal-300"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Sample OFX
-                  </button>
-                </div>
-              </div>
-
               {/* Dropzone */}
               <div
                 onDragOver={(e) => {
@@ -653,7 +580,7 @@ export function ImportModal({
                   handleSelectedFile(e.dataTransfer.files[0]);
                 }}
                 onClick={() => fileInputRef.current?.click()}
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-7 text-center transition ${
+                className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 text-center transition ${
                   draggingOver
                     ? 'border-teal-500 bg-teal-50/70 dark:bg-teal-950/40'
                     : 'border-stone-200 bg-stone-50/60 hover:border-stone-300 hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900/40 dark:hover:border-slate-600'
@@ -683,7 +610,6 @@ export function ImportModal({
               {/* Live Parsed Preview & Interactive CSV Column Mapper */}
               {filePreview && (
                 <div className="space-y-4">
-                  {/* Exact Deduplication Summary Banner */}
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/90 bg-stone-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/70">
                     <div className="flex items-center gap-2 text-xs">
                       <CheckCircle2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />
@@ -716,7 +642,6 @@ export function ImportModal({
                     </div>
                   )}
 
-                  {/* Interactive CSV Column Mapper */}
                   {filePreview.format === 'csv' && effectiveMapping && (
                     <div className="rounded-xl border border-stone-200/90 bg-white p-4 dark:border-slate-800 dark:bg-[#131c2e]">
                       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -890,7 +815,6 @@ export function ImportModal({
                     </div>
                   )}
 
-                  {/* Live 5-Row Parsed Preview Table */}
                   <div>
                     <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
                       <span>Live Preview (first 5 parsed rows)</span>
@@ -971,7 +895,7 @@ export function ImportModal({
             </div>
           )}
 
-          {/* Shared Post-Import Options (shown once transactions are parsed) */}
+          {/* Shared Post-Import Options */}
           {activeTransactions.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-200/80 bg-stone-50/60 px-4 py-3 text-xs dark:border-slate-800 dark:bg-slate-900/40">
               <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-700 dark:text-slate-200">

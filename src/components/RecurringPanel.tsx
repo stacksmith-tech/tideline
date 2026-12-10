@@ -10,8 +10,8 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { addDaysIso } from '../data/samples';
 import {
+  addDaysIso,
   CADENCE_LABELS,
   formatCurrencyExact,
   formatShortDate,

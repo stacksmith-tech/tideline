@@ -1,10 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  addDaysIso,
-  getSamplePersona,
-  todayIso,
-  type SamplePersonaId,
-} from '../data/samples';
+import { addDaysIso, todayIso } from './format';
 import {
   computeFinancialInsights,
   detectRecurringAndHikes,
@@ -67,30 +62,34 @@ interface UndoSnapshot {
 
 const MAX_UNDO_HISTORY = 25;
 
-const DEFAULT_SETTINGS: AppSettings = {
-  startingBalance: 0,
-  balanceAsOfDate: todayIso(),
-  safetyBuffer: 500,
-  horizonDays: 90,
-  currency: 'USD',
-  activePersona: null,
-  theme: 'light',
-  weeklyVariableSpend: 0,
-};
+function createEmptyState(
+  overrides?: Partial<Pick<AppSettings, 'theme' | 'horizonDays' | 'currency'>>,
+): FullAppState {
+  return {
+    settings: {
+      startingBalance: 0,
+      balanceAsOfDate: todayIso(),
+      safetyBuffer: 500,
+      horizonDays: overrides?.horizonDays ?? 90,
+      currency: overrides?.currency ?? 'USD',
+      activePersona: null,
+      theme: overrides?.theme ?? 'light',
+      weeklyVariableSpend: 0,
+    },
+    transactions: [],
+    recurringRules: [],
+    whatIfItems: [],
+    priceHikes: [],
+    savedPlans: [],
+    accounts: [],
+  };
+}
 
-const EMPTY_STATE: FullAppState = {
-  settings: DEFAULT_SETTINGS,
-  transactions: [],
-  recurringRules: [],
-  whatIfItems: [],
-  priceHikes: [],
-  savedPlans: [],
-  accounts: [],
-};
+const INITIAL_EMPTY_STATE: FullAppState = createEmptyState();
 
 function makeDefaultPrimaryChecking(balance: number): Account {
   return {
-    id: 'acct-checking-main',
+    id: 'checking-main',
     name: 'Primary Checking',
     type: 'checking',
     balance: Math.round(balance * 100) / 100,
@@ -167,8 +166,8 @@ function mergeDetectedRules(
 
 export function useTideLine() {
   const storeRef = useRef<TideLineStoreApi | null>(null);
-  const [state, setState] = useState<FullAppState>(EMPTY_STATE);
-  const stateRef = useRef<FullAppState>(EMPTY_STATE);
+  const [state, setState] = useState<FullAppState>(INITIAL_EMPTY_STATE);
+  const stateRef = useRef<FullAppState>(INITIAL_EMPTY_STATE);
   stateRef.current = state;
 
   const [isReady, setIsReady] = useState(false);
@@ -223,7 +222,7 @@ export function useTideLine() {
     }
   }, [state.settings.theme]);
 
-  // Initialize local SQLite store and load persisted state (or auto-seed Alex persona on first open)
+  // Initialize local SQLite store, migrate away any removed legacy demo profiles, and leave empty workspaces clean
   useEffect(() => {
     let cancelled = false;
 
@@ -238,62 +237,76 @@ export function useTideLine() {
         const loaded = await store.loadState();
         if (cancelled) return;
 
+        const isLegacySampleProfile =
+          loaded.settings.activePersona === 'alex' ||
+          loaded.settings.activePersona === 'sam';
+
+        if (isLegacySampleProfile) {
+          const wiped = createEmptyState({
+            theme: loaded.settings.theme,
+            horizonDays: loaded.settings.horizonDays,
+            currency: loaded.settings.currency,
+          });
+          await store.replaceAllData(wiped);
+          if (!cancelled) {
+            setState(wiped);
+            setIsReady(true);
+          }
+          return;
+        }
+
         const isEmptyFirstRun =
           loaded.transactions.length === 0 &&
           loaded.recurringRules.length === 0 &&
           loaded.whatIfItems.length === 0 &&
-          loaded.settings.activePersona === null &&
-          loaded.settings.startingBalance === 0;
+          (loaded.accounts ?? []).length === 0 &&
+          loaded.settings.startingBalance === 0 &&
+          !loaded.settings.lastReconciledAt;
 
         if (isEmptyFirstRun) {
           const prefersDark =
             typeof window !== 'undefined' &&
             window.matchMedia?.('(prefers-color-scheme: dark)').matches;
-          const alex = getSamplePersona('alex', todayIso());
-          const seeded: FullAppState = {
-            ...alex,
-            settings: {
-              ...alex.settings,
-              theme: prefersDark ? 'dark' : 'light',
-            },
-            accounts: ensureSyncedAccounts(alex.accounts, alex.settings.startingBalance),
-          };
-          await store.replaceAllData(seeded);
+          const freshEmpty = createEmptyState({
+            theme: prefersDark ? 'dark' : loaded.settings.theme,
+            horizonDays: loaded.settings.horizonDays,
+            currency: loaded.settings.currency,
+          });
           if (!cancelled) {
-            setState(seeded);
+            setState(freshEmpty);
             setIsReady(true);
           }
-        } else {
-          let hydrated: FullAppState = {
-            ...loaded,
-            accounts:
-              loaded.accounts && loaded.accounts.length > 0
-                ? loaded.accounts
-                : [makeDefaultPrimaryChecking(loaded.settings.startingBalance)],
-          };
-          if (hydrated.priceHikes.length === 0 && hydrated.transactions.length > 0) {
-            const detected = detectRecurringAndHikes(
-              hydrated.transactions,
-              hydrated.settings.balanceAsOfDate,
-            );
-            if (detected.priceHikes.length > 0) {
-              hydrated = {
-                ...hydrated,
-                priceHikes: detected.priceHikes,
-              };
-            }
-          }
-          setState(hydrated);
-          setIsReady(true);
+          return;
         }
+
+        let hydrated: FullAppState = {
+          ...loaded,
+          accounts:
+            loaded.accounts && loaded.accounts.length > 0
+              ? loaded.accounts
+              : [makeDefaultPrimaryChecking(loaded.settings.startingBalance)],
+        };
+        if (hydrated.priceHikes.length === 0 && hydrated.transactions.length > 0) {
+          const detected = detectRecurringAndHikes(
+            hydrated.transactions,
+            hydrated.settings.balanceAsOfDate,
+          );
+          if (detected.priceHikes.length > 0) {
+            hydrated = {
+              ...hydrated,
+              priceHikes: detected.priceHikes,
+            };
+          }
+        }
+        setState(hydrated);
+        setIsReady(true);
       } catch (err) {
         if (!cancelled) {
           console.error('TideLine store bootstrap failed:', err);
           setInitError(
             err instanceof Error ? err.message : 'Failed to initialize local database.',
           );
-          const fallback = getSamplePersona('alex', todayIso());
-          setState(fallback);
+          setState(createEmptyState());
           setIsReady(true);
         }
       }
@@ -305,6 +318,22 @@ export function useTideLine() {
       cancelled = true;
     };
   }, []);
+
+  const isEmptyWorkspace = useMemo(
+    () =>
+      state.transactions.length === 0 &&
+      state.recurringRules.length === 0 &&
+      (state.accounts ?? []).length === 0 &&
+      state.settings.startingBalance === 0 &&
+      !state.settings.lastReconciledAt,
+    [
+      state.transactions.length,
+      state.recurringRules.length,
+      state.accounts,
+      state.settings.startingBalance,
+      state.settings.lastReconciledAt,
+    ],
+  );
 
   // Run deterministic daily cash-flow projection synchronously on every state change
   const simulation: SimulationResult = useMemo(
@@ -322,13 +351,15 @@ export function useTideLine() {
     [state.savedPlans],
   );
 
-  const accounts: Account[] = useMemo(
-    () =>
-      state.accounts && state.accounts.length > 0
-        ? state.accounts
-        : [makeDefaultPrimaryChecking(state.settings.startingBalance)],
-    [state.accounts, state.settings.startingBalance],
-  );
+  const accounts: Account[] = useMemo(() => {
+    if (state.accounts && state.accounts.length > 0) {
+      return state.accounts;
+    }
+    if (isEmptyWorkspace) {
+      return [];
+    }
+    return [makeDefaultPrimaryChecking(state.settings.startingBalance)];
+  }, [state.accounts, isEmptyWorkspace, state.settings.startingBalance]);
 
   const comparedPlans: PlanComparisonResult[] = useMemo(() => {
     if (comparedPlanIds.length === 0 || savedPlans.length === 0) return [];
@@ -470,55 +501,13 @@ export function useTideLine() {
     });
   }, []);
 
-  const loadPersona = useCallback(
-    async (personaId: SamplePersonaId) => {
-      recordUndoPoint();
-      const fresh = getSamplePersona(personaId, todayIso());
-      const nextState: FullAppState = {
-        ...fresh,
-        settings: {
-          ...fresh.settings,
-          theme: state.settings.theme,
-          horizonDays: state.settings.horizonDays,
-        },
-        accounts: ensureSyncedAccounts(fresh.accounts, fresh.settings.startingBalance),
-      };
-      setState(nextState);
-      setComparedPlanIds([]);
-      try {
-        await storeRef.current?.replaceAllData(nextState);
-      } catch (err) {
-        console.error('Failed to persist persona:', err);
-      }
-      addToast(
-        personaId === 'alex' ? 'Loaded Alex — City Renter' : 'Loaded Sam — Freelancer Buffer',
-        '5 months of local transactions, multi-account balances, and What-If scenarios ready.',
-        'success',
-      );
-    },
-    [state.settings.theme, state.settings.horizonDays, recordUndoPoint, addToast],
-  );
-
-  const startBlank = useCallback(async () => {
+  const resetToBlank = useCallback(async () => {
     recordUndoPoint();
-    const blankState: FullAppState = {
-      settings: {
-        startingBalance: 2500,
-        balanceAsOfDate: todayIso(),
-        safetyBuffer: 500,
-        horizonDays: state.settings.horizonDays,
-        currency: state.settings.currency,
-        activePersona: null,
-        theme: state.settings.theme,
-        weeklyVariableSpend: 0,
-      },
-      transactions: [],
-      recurringRules: [],
-      whatIfItems: [],
-      priceHikes: [],
-      savedPlans: [],
-      accounts: [makeDefaultPrimaryChecking(2500)],
-    };
+    const blankState = createEmptyState({
+      horizonDays: state.settings.horizonDays,
+      currency: state.settings.currency,
+      theme: state.settings.theme,
+    });
     setState(blankState);
     setComparedPlanIds([]);
     try {
@@ -527,8 +516,8 @@ export function useTideLine() {
       console.error('Failed to reset local DB:', err);
     }
     addToast(
-      'Started a clean workspace',
-      'Import a bank paste/CSV or run 60s Setup to forecast.',
+      'Workspace reset',
+      'Run 60s Setup or paste from your bank to build a fresh forecast.',
       'info',
     );
   }, [
@@ -610,7 +599,6 @@ export function useTideLine() {
           console.error('Failed to persist account:', err);
         });
 
-        // Bidirectionally sync primary checking balance with settings.startingBalance
         const primaryIdx = findPrimaryCheckingIndex(nextAccounts);
         const isPrimaryChecking =
           primaryIdx >= 0 && nextAccounts[primaryIdx].id === normalized.id;
@@ -1089,6 +1077,10 @@ export function useTideLine() {
       const restored = await storeRef.current.importEncryptedBackup(envelope, passphrase);
       let hydrated: FullAppState = {
         ...restored,
+        settings: {
+          ...restored.settings,
+          activePersona: null,
+        },
         accounts: ensureSyncedAccounts(
           restored.accounts,
           restored.settings.startingBalance,
@@ -1126,6 +1118,7 @@ export function useTideLine() {
     comparedPlanIds,
     comparedPlans,
     variableSpendEstimate,
+    isEmptyWorkspace,
     canUndo: undoStack.length > 0,
     canRedo: redoStack.length > 0,
     isReady,
@@ -1139,8 +1132,7 @@ export function useTideLine() {
     redo,
     updateSettings,
     toggleTheme,
-    loadPersona,
-    startBlank,
+    resetToBlank,
     applyQuickSetup,
     upsertAccount,
     deleteAccount,

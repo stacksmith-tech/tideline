@@ -10,7 +10,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { todayIso } from '../data/samples';
+import { todayIso } from '../state/format';
 import type { BackupEnvelope, FullAppState } from '../types/domain';
 
 interface BackupModalProps {

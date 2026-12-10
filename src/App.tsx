@@ -7,18 +7,19 @@ import {
   KeyRound,
   Landmark,
   ListOrdered,
+  Lock,
   Moon,
   Redo2,
   RefreshCw,
   Repeat,
+  RotateCcw,
   Share2,
+  ShieldCheck,
   Sparkles,
   Sun,
   Undo2,
-  UserCheck,
   Wand2,
   Waves,
-  X,
 } from 'lucide-react';
 import { AccountsModal } from './components/AccountsModal';
 import { AffordabilityBar } from './components/AffordabilityBar';
@@ -42,9 +43,8 @@ import {
 } from './components/TimelineChart';
 import { ToastContainer } from './components/ToastContainer';
 import { WhatIfPanel } from './components/WhatIfPanel';
-import { SAMPLE_PERSONAS, todayIso } from './data/samples';
 import { generateCalendarIcs } from './engine';
-import { formatCurrency } from './state/format';
+import { formatCurrency, todayIso } from './state/format';
 import { useTideLine } from './state/useTideLine';
 import type { IsoDate, SmartNudge } from './types/domain';
 
@@ -65,6 +65,7 @@ export function App() {
     comparedPlanIds,
     comparedPlans,
     variableSpendEstimate,
+    isEmptyWorkspace,
     canUndo,
     canRedo,
     isReady,
@@ -77,8 +78,7 @@ export function App() {
     redo,
     updateSettings,
     toggleTheme,
-    loadPersona,
-    startBlank,
+    resetToBlank,
     applyQuickSetup,
     upsertAccount,
     deleteAccount,
@@ -115,9 +115,17 @@ export function App() {
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [whatIfComposerSignal, setWhatIfComposerSignal] = useState(0);
   const [pinnedDate, setPinnedDate] = useState<IsoDate | null>(null);
-  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const lowerWorkspaceRef = useRef<HTMLDivElement>(null);
+  const hasAutoOpenedSetupRef = useRef(false);
+
+  // Immediately open 60-Second Setup on first load when workspace is empty (once per session)
+  useEffect(() => {
+    if (isReady && isEmptyWorkspace && !hasAutoOpenedSetupRef.current) {
+      hasAutoOpenedSetupRef.current = true;
+      setQuickSetupOpen(true);
+    }
+  }, [isReady, isEmptyWorkspace]);
 
   // Global keyboard shortcuts: Cmd/Ctrl+K (Palette), Cmd/Ctrl+Z (Undo), Cmd/Ctrl+Shift+Z / Ctrl+Y (Redo)
   useEffect(() => {
@@ -188,6 +196,11 @@ export function App() {
     );
   }, [simulation, addToast]);
 
+  const handleResetWorkspace = useCallback(() => {
+    setPinnedDate(null);
+    void resetToBlank();
+  }, [resetToBlank]);
+
   const handleExecuteNudge = useCallback(
     (nudge: SmartNudge) => {
       const action = nudge.action;
@@ -230,11 +243,7 @@ export function App() {
         const target = state.whatIfItems.find((w) => w.id === action.whatIfId);
         if (target && !target.enabled) {
           toggleWhatIf(target.id);
-          addToast(
-            `Enabled "${target.title}"`,
-            nudge.impactLabel,
-            'success',
-          );
+          addToast(`Enabled "${target.title}"`, nudge.impactLabel, 'success');
         }
       }
     },
@@ -377,10 +386,10 @@ export function App() {
         icon: <Redo2 className="h-4 w-4" />,
         onSelect: redo,
       },
-      // Theme & Personas
+      // Theme & Workspace
       {
         id: 'theme-toggle',
-        group: 'Theme & Personas',
+        group: 'Theme & Workspace',
         label:
           state.settings.theme === 'dark'
             ? 'Switch to Light Theme'
@@ -395,30 +404,13 @@ export function App() {
         onSelect: toggleTheme,
       },
       {
-        id: 'persona-alex',
-        group: 'Theme & Personas',
-        label: 'Load Sample Persona: Alex — City Renter',
-        subtitle: 'Biweekly salary, rent crunch, 2 price hikes, 3 accounts',
-        keywords: 'alex sample persona renter',
-        icon: <UserCheck className="h-4 w-4" />,
-        onSelect: () => {
-          setPinnedDate(null);
-          setBannerDismissed(false);
-          void loadPersona('alex');
-        },
-      },
-      {
-        id: 'persona-sam',
-        group: 'Theme & Personas',
-        label: 'Load Sample Persona: Sam — Freelancer Buffer',
-        subtitle: 'Irregular invoices, quarterly IRS tax, studio rent',
-        keywords: 'sam sample persona freelancer',
-        icon: <UserCheck className="h-4 w-4" />,
-        onSelect: () => {
-          setPinnedDate(null);
-          setBannerDismissed(false);
-          void loadPersona('sam');
-        },
+        id: 'workspace-reset',
+        group: 'Theme & Workspace',
+        label: 'Reset Workspace & Start Fresh',
+        subtitle: 'Clear local data and start a new 60-second setup',
+        keywords: 'reset clear blank wipe fresh',
+        icon: <RotateCcw className="h-4 w-4" />,
+        onSelect: handleResetWorkspace,
       },
     ],
     [
@@ -428,14 +420,10 @@ export function App() {
       redo,
       state.settings.theme,
       toggleTheme,
-      loadPersona,
       handleJumpToTab,
       handleExportCalendar,
+      handleResetWorkspace,
     ],
-  );
-
-  const activePersonaMeta = SAMPLE_PERSONAS.find(
-    (p) => p.id === state.settings.activePersona,
   );
 
   if (!isReady) {
@@ -456,11 +444,9 @@ export function App() {
   return (
     <div className="min-h-screen overflow-x-clip bg-[#fafaf9] text-slate-900 transition-colors dark:bg-[#090d16] dark:text-slate-100">
       <Header
-        activePersona={state.settings.activePersona}
         horizonDays={state.settings.horizonDays}
         theme={state.settings.theme}
         backend={backend}
-        transactionCount={state.transactions.length}
         accountCount={accounts.length}
         runwayMonths={insights.emergencyRunwayMonths}
         canUndo={canUndo}
@@ -469,15 +455,7 @@ export function App() {
         onRedo={redo}
         onOpenAccounts={() => setAccountsOpen(true)}
         onOpenCommandPalette={() => setPaletteOpen(true)}
-        onSelectPersona={(id) => {
-          setPinnedDate(null);
-          setBannerDismissed(false);
-          void loadPersona(id);
-        }}
-        onStartBlank={() => {
-          setPinnedDate(null);
-          void startBlank();
-        }}
+        onResetWorkspace={handleResetWorkspace}
         onChangeHorizon={(horizonDays) => updateSettings({ horizonDays })}
         onToggleTheme={toggleTheme}
         onOpenQuickSetup={() => setQuickSetupOpen(true)}
@@ -487,300 +465,258 @@ export function App() {
         onExportCalendar={handleExportCalendar}
       />
 
-      <main className="mx-auto max-w-[1440px] space-y-4 px-3.5 pt-3.5 pb-24 sm:space-y-5 sm:px-6 sm:pt-5 md:pb-10">
-        {/* Subtle Sample Persona Switcher Strip (ultra-compact single row on mobile) */}
-        {activePersonaMeta && !bannerDismissed && (
-          <>
-            {/* Mobile compact single-row sandbox pill */}
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-stone-200/80 bg-white/95 px-3 py-2 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.02)] md:hidden dark:border-slate-800/80 dark:bg-[#0f1623]/95">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                <span className="truncate font-medium text-slate-700 dark:text-slate-200">
-                  Sample: <strong className="font-semibold text-slate-900 dark:text-white">{state.settings.activePersona === 'sam' ? 'Sam' : 'Alex'}</strong>
-                </span>
-              </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setQuickSetupOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-semibold text-white dark:bg-teal-500"
-                >
-                  <Wand2 className="h-3 w-3" />
-                  60s Setup
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBannerDismissed(true)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-stone-100 dark:hover:bg-slate-800"
-                  aria-label="Dismiss sandbox banner"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
+      {isEmptyWorkspace ? (
+        /* Calm, Focused Welcome Empty State (shown if user skips/closes initial 60s Setup) */
+        <main className="mx-auto flex min-h-[calc(100dvh-4rem)] max-w-xl flex-col items-center justify-center px-4 py-12 pb-28 md:pb-14">
+          <div className="w-full rounded-3xl border border-stone-200/90 bg-white p-6 text-center shadow-sm sm:p-9 dark:border-slate-800 dark:bg-[#0f1623]">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-600 to-sky-600 text-white shadow-sm ring-1 ring-teal-500/20">
+              <Waves className="h-7 w-7" strokeWidth={2.2} />
             </div>
 
-            {/* Desktop full sandbox switcher bar */}
-            <div className="hidden flex-wrap items-center justify-between gap-2.5 rounded-xl border border-stone-200/80 bg-white/90 px-4 py-2.5 text-xs shadow-[0_1px_2px_rgba(15,23,42,0.02)] md:flex dark:border-slate-800/80 dark:bg-[#0f1623]/90">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-semibold text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
-                  <Sparkles className="h-3 w-3" />
-                  Sample Sandbox
-                </span>
-                <span className="text-slate-600 dark:text-slate-300">
-                  Exploring{' '}
-                  <strong className="font-semibold text-slate-900 dark:text-white">
-                    {activePersonaMeta.name}
-                  </strong>{' '}
-                  — {activePersonaMeta.subtitle}.
-                </span>
-              </div>
+            <h1 className="mt-5 text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl dark:text-slate-50">
+              Ready for your 90-day forecast
+            </h1>
+            <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-slate-500 sm:text-sm dark:text-slate-400">
+              See your exact Safe-to-Spend number, spot cash crunches weeks early, and test
+              What-If decisions — 100% locally in your browser.
+            </p>
 
-              <div className="flex flex-wrap items-center gap-1.5">
-                {SAMPLE_PERSONAS.map((persona) => {
-                  const isCurrent = persona.id === state.settings.activePersona;
-                  return (
-                    <button
-                      key={persona.id}
-                      type="button"
-                      onClick={() => {
-                        setPinnedDate(null);
-                        void loadPersona(persona.id);
-                      }}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-                        isCurrent
-                          ? 'bg-slate-900 text-white dark:bg-slate-700'
-                          : 'border border-stone-200 bg-stone-50 text-slate-600 hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      {persona.id === 'alex' ? 'Alex (Renter)' : 'Sam (Freelancer)'}
-                    </button>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => setQuickSetupOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-lg bg-teal-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400"
-                >
-                  <Wand2 className="h-3 w-3" />
-                  Set Up Mine (60s)
-                </button>
+            <div className="mt-6 flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={() => setQuickSetupOpen(true)}
+                className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-teal-600 px-5 py-3 text-sm font-semibold text-white shadow-xs transition hover:bg-teal-700 dark:bg-teal-500 dark:hover:bg-teal-400"
+              >
+                <Wand2 className="h-4 w-4" />
+                Start 60-Second Setup
+              </button>
+
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <button
                   type="button"
                   onClick={() => setImportOpen(true)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50/70 px-2.5 py-1 text-[11px] font-semibold text-teal-700 transition hover:bg-teal-100 dark:border-teal-800/70 dark:bg-teal-950/50 dark:text-teal-300"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-stone-200/90 bg-stone-50/80 px-4 py-2.5 text-xs font-semibold text-slate-800 transition hover:bg-stone-100 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-100 dark:hover:bg-slate-800"
                 >
-                  <ClipboardPaste className="h-3 w-3" />
-                  Paste / Import
+                  <ClipboardPaste className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                  Paste / Import from Bank
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setPinnedDate(null);
-                    void startBlank();
-                  }}
-                  className="rounded-lg px-2 py-1 text-[11px] font-medium text-slate-500 transition hover:bg-stone-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  onClick={() => setBackupOpen(true)}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-stone-200/90 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
-                  Start Blank
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setBannerDismissed(true)}
-                  className="ml-0.5 rounded p-1 text-slate-400 transition hover:bg-stone-100 hover:text-slate-600 dark:hover:bg-slate-800"
-                  aria-label="Dismiss sandbox banner"
-                >
-                  <X className="h-3.5 w-3.5" />
+                  <KeyRound className="h-4 w-4 text-slate-500 dark:text-slate-400" />
+                  Restore Encrypted Backup
                 </button>
               </div>
             </div>
-          </>
-        )}
 
-        {/* Executive KPI Ribbon + Affordability Bar (Forecast tab on mobile; always visible on md+) */}
-        <div
-          className={
-            mobileTab === 'forecast'
-              ? 'space-y-3.5 sm:space-y-5'
-              : 'hidden md:block md:space-y-5'
-          }
-        >
-          <KpiStrip
-            settings={state.settings}
-            simulation={simulation}
-            whatIfItems={state.whatIfItems}
-            priceHikes={state.priceHikes}
-            onUpdateStartingBalance={(startingBalance) =>
-              updateSettings({ startingBalance })
-            }
-            onUpdateSafetyBuffer={(safetyBuffer) => updateSettings({ safetyBuffer })}
-            onOpenReconcile={() => setReconcileOpen(true)}
-            onJumpToPriceHikes={() => handleJumpToTab('recurring')}
-            onSelectDate={(date) => setPinnedDate(date)}
-          />
-
-          {/* "Can I Afford This?" Instant Checker Bar */}
-          <AffordabilityBar
-            settings={state.settings}
-            recurringRules={state.recurringRules}
-            whatIfItems={state.whatIfItems}
-            onAddWhatIf={(item) => {
-              upsertWhatIfItem(item);
-              addToast(
-                `Added "${item.title}" to What-If Studio`,
-                `Scheduled for ${item.startDate} — toggle or slide amount anytime.`,
-                'success',
-              );
-            }}
-          />
-        </div>
-
-        {/* Hero Simulation Workspace: Plan Compare + Forecast (Curve/Calendar) + What-If Studio */}
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 border-t border-stone-100 pt-4 text-[11px] text-slate-400 dark:border-slate-800 dark:text-slate-500">
+              <span className="inline-flex items-center gap-1">
+                <Lock className="h-3 w-3 text-teal-600 dark:text-teal-400" />
+                Zero cloud servers
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <ShieldCheck className="h-3 w-3 text-teal-600 dark:text-teal-400" />
+                No Plaid / bank passwords
+              </span>
+            </div>
+          </div>
+        </main>
+      ) : (
+        <main className="mx-auto max-w-[1440px] space-y-4 px-3.5 pt-3.5 pb-24 sm:space-y-5 sm:px-6 sm:pt-5 md:pb-10">
+          {/* Executive KPI Ribbon + Affordability Bar (Forecast tab on mobile; always visible on md+) */}
           <div
             className={
               mobileTab === 'forecast'
-                ? 'space-y-3.5 lg:col-span-8'
-                : 'hidden md:block md:space-y-3.5 lg:col-span-8'
+                ? 'space-y-3.5 sm:space-y-5'
+                : 'hidden md:block md:space-y-5'
             }
           >
-            <PlanCompareBar
-              savedPlans={savedPlans}
-              comparedPlanIds={comparedPlanIds}
-              comparedPlans={comparedPlans}
-              currentSimulation={simulation}
-              currency={state.settings.currency}
-              onToggleCompare={toggleComparePlan}
-              onSavePlan={saveCurrentPlan}
-              onApplyPlan={(id) => void applySavedPlan(id)}
-              onDeletePlan={deleteSavedPlan}
+            <KpiStrip
+              settings={state.settings}
+              simulation={simulation}
+              whatIfItems={state.whatIfItems}
+              priceHikes={state.priceHikes}
+              onUpdateStartingBalance={(startingBalance) =>
+                updateSettings({ startingBalance })
+              }
+              onUpdateSafetyBuffer={(safetyBuffer) => updateSettings({ safetyBuffer })}
+              onOpenReconcile={() => setReconcileOpen(true)}
+              onJumpToPriceHikes={() => handleJumpToTab('recurring')}
+              onSelectDate={(date) => setPinnedDate(date)}
             />
 
-            <TimelineChart
-              simulation={simulation}
+            {/* "Can I Afford This?" Instant Checker Bar */}
+            <AffordabilityBar
+              settings={state.settings}
               recurringRules={state.recurringRules}
-              comparedPlans={comparedPlans}
-              weeklyVariableSpend={state.settings.weeklyVariableSpend ?? 0}
-              variableSpendEstimate={variableSpendEstimate}
-              currency={state.settings.currency}
-              theme={state.settings.theme}
-              viewMode={forecastView}
-              onChangeViewMode={setForecastView}
-              pinnedDate={pinnedDate}
-              onPinDate={setPinnedDate}
-              onUpdateSafetyBuffer={(safetyBuffer) =>
-                updateSettings({ safetyBuffer })
-              }
-              onUpdateWeeklySpend={(weeklyVariableSpend) =>
-                updateSettings({ weeklyVariableSpend })
-              }
-              onExportCalendar={handleExportCalendar}
-              onOpenShareCard={() => setShareOpen(true)}
-              onShiftRule={shiftRule}
-              onResetRuleShift={resetRuleShift}
-              onShiftWhatIf={shiftWhatIfDate}
+              whatIfItems={state.whatIfItems}
+              onAddWhatIf={(item) => {
+                upsertWhatIfItem(item);
+                addToast(
+                  `Added "${item.title}" to What-If Studio`,
+                  `Scheduled for ${item.startDate} — toggle or slide amount anytime.`,
+                  'success',
+                );
+              }}
             />
           </div>
 
-          <div
-            className={
-              mobileTab === 'whatifs'
-                ? 'space-y-3 lg:col-span-4'
-                : 'hidden md:block lg:col-span-4'
-            }
-          >
-            {/* Mobile-only Sticky Live Impact Mini-Bar while sliding What-Ifs */}
-            <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.25rem)] z-20 grid grid-cols-3 gap-2 rounded-2xl border border-stone-200/90 bg-white/95 p-2.5 text-center shadow-sm backdrop-blur-md md:hidden dark:border-slate-700/80 dark:bg-[#0f1623]/95">
-              <div>
-                <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                  Safe Today
-                </div>
-                <div className="font-mono text-sm font-bold tabular-nums text-teal-700 dark:text-teal-300">
-                  {formatCurrency(simulation.summary.safeToSpendToday, state.settings.currency, {
-                    decimals: 0,
-                  })}
-                </div>
-              </div>
-              <div className="border-x border-stone-200/80 dark:border-slate-800">
-                <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                  {state.settings.horizonDays}d Low
-                </div>
-                <div
-                  className={`font-mono text-sm font-bold tabular-nums ${
-                    simulation.summary.scenarioMinBalance < 0
-                      ? 'text-rose-600 dark:text-rose-400'
-                      : simulation.summary.scenarioMinBalance < state.settings.safetyBuffer
-                        ? 'text-amber-700 dark:text-amber-400'
-                        : 'text-slate-900 dark:text-white'
-                  }`}
-                >
-                  {formatCurrency(simulation.summary.scenarioMinBalance, state.settings.currency, {
-                    decimals: 0,
-                  })}
-                </div>
-              </div>
-              <div>
-                <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
-                  Crunch
-                </div>
-                <div
-                  className={`font-mono text-sm font-bold tabular-nums ${
-                    simulation.summary.crunchDayCount === 0
-                      ? 'text-teal-700 dark:text-teal-400'
-                      : 'text-amber-700 dark:text-amber-400'
-                  }`}
-                >
-                  {simulation.summary.crunchDayCount === 0
-                    ? 'All Clear'
-                    : `${simulation.summary.crunchDayCount}d`}
-                </div>
-              </div>
+          {/* Hero Simulation Workspace: Plan Compare + Forecast (Curve/Calendar) + What-If Studio */}
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+            <div
+              className={
+                mobileTab === 'forecast'
+                  ? 'space-y-3.5 lg:col-span-8'
+                  : 'hidden md:block md:space-y-3.5 lg:col-span-8'
+              }
+            >
+              <PlanCompareBar
+                savedPlans={savedPlans}
+                comparedPlanIds={comparedPlanIds}
+                comparedPlans={comparedPlans}
+                currentSimulation={simulation}
+                currency={state.settings.currency}
+                onToggleCompare={toggleComparePlan}
+                onSavePlan={saveCurrentPlan}
+                onApplyPlan={(id) => void applySavedPlan(id)}
+                onDeletePlan={deleteSavedPlan}
+              />
+
+              <TimelineChart
+                simulation={simulation}
+                recurringRules={state.recurringRules}
+                comparedPlans={comparedPlans}
+                weeklyVariableSpend={state.settings.weeklyVariableSpend ?? 0}
+                variableSpendEstimate={variableSpendEstimate}
+                currency={state.settings.currency}
+                theme={state.settings.theme}
+                viewMode={forecastView}
+                onChangeViewMode={setForecastView}
+                pinnedDate={pinnedDate}
+                onPinDate={setPinnedDate}
+                onUpdateSafetyBuffer={(safetyBuffer) =>
+                  updateSettings({ safetyBuffer })
+                }
+                onUpdateWeeklySpend={(weeklyVariableSpend) =>
+                  updateSettings({ weeklyVariableSpend })
+                }
+                onExportCalendar={handleExportCalendar}
+                onOpenShareCard={() => setShareOpen(true)}
+                onShiftRule={shiftRule}
+                onResetRuleShift={resetRuleShift}
+                onShiftWhatIf={shiftWhatIfDate}
+              />
             </div>
 
-            <WhatIfPanel
-              items={state.whatIfItems}
+            <div
+              className={
+                mobileTab === 'whatifs'
+                  ? 'space-y-3 lg:col-span-4'
+                  : 'hidden md:block lg:col-span-4'
+              }
+            >
+              {/* Mobile-only Sticky Live Impact Mini-Bar while sliding What-Ifs */}
+              <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top)+0.25rem)] z-20 grid grid-cols-3 gap-2 rounded-2xl border border-stone-200/90 bg-white/95 p-2.5 text-center shadow-sm backdrop-blur-md md:hidden dark:border-slate-700/80 dark:bg-[#0f1623]/95">
+                <div>
+                  <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                    Safe Today
+                  </div>
+                  <div className="font-mono text-sm font-bold tabular-nums text-teal-700 dark:text-teal-300">
+                    {formatCurrency(
+                      simulation.summary.safeToSpendToday,
+                      state.settings.currency,
+                      { decimals: 0 },
+                    )}
+                  </div>
+                </div>
+                <div className="border-x border-stone-200/80 dark:border-slate-800">
+                  <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                    {state.settings.horizonDays}d Low
+                  </div>
+                  <div
+                    className={`font-mono text-sm font-bold tabular-nums ${
+                      simulation.summary.scenarioMinBalance < 0
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : simulation.summary.scenarioMinBalance <
+                            state.settings.safetyBuffer
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-slate-900 dark:text-white'
+                    }`}
+                  >
+                    {formatCurrency(
+                      simulation.summary.scenarioMinBalance,
+                      state.settings.currency,
+                      { decimals: 0 },
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                    Crunch
+                  </div>
+                  <div
+                    className={`font-mono text-sm font-bold tabular-nums ${
+                      simulation.summary.crunchDayCount === 0
+                        ? 'text-teal-700 dark:text-teal-400'
+                        : 'text-amber-700 dark:text-amber-400'
+                    }`}
+                  >
+                    {simulation.summary.crunchDayCount === 0
+                      ? 'All Clear'
+                      : `${simulation.summary.crunchDayCount}d`}
+                  </div>
+                </div>
+              </div>
+
+              <WhatIfPanel
+                items={state.whatIfItems}
+                referenceDate={state.settings.balanceAsOfDate}
+                currency={state.settings.currency}
+                openComposerSignal={whatIfComposerSignal}
+                onToggle={toggleWhatIf}
+                onUpsert={upsertWhatIfItem}
+                onDelete={deleteWhatIfItem}
+              />
+            </div>
+          </div>
+
+          {/* Lower Tabbed Workspace: Insights + Recurring & Hikes + Transactions */}
+          <div
+            ref={lowerWorkspaceRef}
+            className={mobileTab === 'insights' ? 'block' : 'hidden md:block'}
+          >
+            <LowerWorkspace
+              activeTab={activeTab}
+              onChangeTab={setActiveTab}
+              insights={insights}
+              rules={state.recurringRules}
+              priceHikes={state.priceHikes}
+              transactions={state.transactions}
               referenceDate={state.settings.balanceAsOfDate}
               currency={state.settings.currency}
-              openComposerSignal={whatIfComposerSignal}
-              onToggle={toggleWhatIf}
-              onUpsert={upsertWhatIfItem}
-              onDelete={deleteWhatIfItem}
+              onExecuteNudge={handleExecuteNudge}
+              onOpenAccounts={() => setAccountsOpen(true)}
+              onUpsertRule={upsertRule}
+              onDeleteRule={deleteRule}
+              onResetRuleShift={resetRuleShift}
+              onRerunDetection={() => void rerunDetection()}
+              onOpenImport={() => setImportOpen(true)}
             />
           </div>
-        </div>
 
-        {/* Lower Tabbed Workspace: Insights + Recurring & Hikes + Transactions */}
-        <div
-          ref={lowerWorkspaceRef}
-          className={mobileTab === 'insights' ? 'block' : 'hidden md:block'}
-        >
-          <LowerWorkspace
-            activeTab={activeTab}
-            onChangeTab={setActiveTab}
-            insights={insights}
-            rules={state.recurringRules}
-            priceHikes={state.priceHikes}
-            transactions={state.transactions}
-            referenceDate={state.settings.balanceAsOfDate}
-            currency={state.settings.currency}
-            onExecuteNudge={handleExecuteNudge}
-            onOpenAccounts={() => setAccountsOpen(true)}
-            onUpsertRule={upsertRule}
-            onDeleteRule={deleteRule}
-            onResetRuleShift={resetRuleShift}
-            onRerunDetection={() => void rerunDetection()}
-            onOpenImport={() => setImportOpen(true)}
-          />
-        </div>
-
-        {/* Subtle Privacy Footer */}
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-4 pb-8 text-[11px] text-slate-400 dark:border-slate-800/70 dark:text-slate-500">
-          <span>
-            TideLine — Local-first cash-flow &amp; What-If simulator. Everything runs inside your browser.
-          </span>
-          <span className="tabular-nums">
-            Zero cloud accounts · Offline PWA · Encrypted AES-256-GCM backups · ⌘K Palette
-          </span>
-        </footer>
-      </main>
+          {/* Subtle Privacy Footer */}
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200/70 pt-4 pb-4 text-[11px] text-slate-400 dark:border-slate-800/70 dark:text-slate-500">
+            <span>
+              TideLine — Local-first cash-flow &amp; What-If simulator. Everything runs inside your browser.
+            </span>
+            <span className="tabular-nums">
+              Zero cloud accounts · Offline PWA · Encrypted AES-256-GCM backups · ⌘K Palette
+            </span>
+          </footer>
+        </main>
+      )}
 
       {/* Multi-Account Checking / Savings / Credit Modal */}
       <AccountsModal
@@ -793,10 +729,12 @@ export function App() {
         onDeleteAccount={deleteAccount}
       />
 
-      {/* 60-Second Guided Quick Setup Wizard */}
+      {/* 60-Second Guided Quick Setup Wizard (opens automatically on first load) */}
       <QuickSetupModal
         open={quickSetupOpen}
+        isFirstRun={isEmptyWorkspace}
         onClose={() => setQuickSetupOpen(false)}
+        onSwitchToImport={() => setImportOpen(true)}
         currency={state.settings.currency}
         theme={state.settings.theme}
         onComplete={async (payload) => {
@@ -820,7 +758,6 @@ export function App() {
         open={importOpen}
         onClose={() => setImportOpen(false)}
         existingFingerprints={existingFingerprints}
-        activePersona={state.settings.activePersona}
         referenceDate={state.settings.balanceAsOfDate}
         currentBalance={state.settings.startingBalance}
         currency={state.settings.currency}

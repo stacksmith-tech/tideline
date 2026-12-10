@@ -10,9 +10,9 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { addDaysIso } from '../data/samples';
 import { computeDebtPayoff } from '../engine';
 import {
+  addDaysIso,
   CADENCE_LABELS,
   formatCurrency,
   formatMonthYear,

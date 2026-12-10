@@ -64,6 +64,49 @@ export function formatCompactCurrency(value: number, currency = 'USD'): string {
   return `${sign}${symbol}${Math.round(abs)}`;
 }
 
+export function todayIso(now: Date = new Date()): IsoDate {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseIsoUtc(iso: IsoDate): Date {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+}
+
+function formatIsoUtc(date: Date): IsoDate {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(date.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addDaysIso(iso: IsoDate, days: number): IsoDate {
+  const dt = parseIsoUtc(iso);
+  dt.setUTCDate(dt.getUTCDate() + days);
+  return formatIsoUtc(dt);
+}
+
+export function nextMonthlyDayIso(referenceIso: IsoDate, dayOfMonth: number): IsoDate {
+  const ref = parseIsoUtc(referenceIso);
+  const y = ref.getUTCFullYear();
+  const m = ref.getUTCMonth();
+  const daysInThisMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const clampedThis = Math.min(Math.max(1, dayOfMonth), daysInThisMonth);
+  const thisMonth = formatIsoUtc(new Date(Date.UTC(y, m, clampedThis)));
+  if (thisMonth > referenceIso) {
+    return thisMonth;
+  }
+  const nextMonthStart = new Date(Date.UTC(y, m + 1, 1));
+  const ny = nextMonthStart.getUTCFullYear();
+  const nm = nextMonthStart.getUTCMonth();
+  const daysInNextMonth = new Date(Date.UTC(ny, nm + 1, 0)).getUTCDate();
+  const clampedNext = Math.min(Math.max(1, dayOfMonth), daysInNextMonth);
+  return formatIsoUtc(new Date(Date.UTC(ny, nm, clampedNext)));
+}
+
 function parseIsoLocal(iso: IsoDate): Date {
   const [y, m, d] = iso.split('-').map(Number);
   return new Date(y, (m || 1) - 1, d || 1);

@@ -12,8 +12,8 @@ import {
   formatCurrencyExact,
   formatFullDate,
   formatSignedCurrency,
+  todayIso,
 } from '../state/format';
-import { todayIso } from '../data/samples';
 
 interface ReconcileModalProps {
   open: boolean;

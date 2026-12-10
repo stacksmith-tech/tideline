@@ -1,22 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   CalendarPlus,
-  Check,
-  ChevronDown,
   ClipboardPaste,
   Command,
   Database,
   Download,
-  FilePlus2,
   KeyRound,
   Landmark,
   Lock,
   Moon,
   MoreHorizontal,
   Redo2,
+  RotateCcw,
   Share2,
   ShieldCheck,
-  Sparkles,
   Sun,
   Undo2,
   Wand2,
@@ -24,17 +21,14 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { SAMPLE_PERSONAS, type SamplePersonaId } from '../data/samples';
 import { usePwaStatus } from '../pwa/registerSw';
 import type { PersistenceBackend } from '../types/contracts';
 import type { HorizonDays, ThemeMode } from '../types/domain';
 
 interface HeaderProps {
-  activePersona: string | null;
   horizonDays: HorizonDays;
   theme: ThemeMode;
   backend: PersistenceBackend;
-  transactionCount: number;
   accountCount: number;
   runwayMonths: number | null;
   canUndo: boolean;
@@ -43,8 +37,7 @@ interface HeaderProps {
   onRedo: () => void;
   onOpenAccounts: () => void;
   onOpenCommandPalette: () => void;
-  onSelectPersona: (id: SamplePersonaId) => void;
-  onStartBlank: () => void;
+  onResetWorkspace: () => void;
   onChangeHorizon: (days: HorizonDays) => void;
   onToggleTheme: () => void;
   onOpenQuickSetup: () => void;
@@ -67,11 +60,9 @@ const BACKEND_LABEL: Record<PersistenceBackend, string> = {
 };
 
 export function Header({
-  activePersona,
   horizonDays,
   theme,
   backend,
-  transactionCount,
   accountCount,
   runwayMonths,
   canUndo,
@@ -80,8 +71,7 @@ export function Header({
   onRedo,
   onOpenAccounts,
   onOpenCommandPalette,
-  onSelectPersona,
-  onStartBlank,
+  onResetWorkspace,
   onChangeHorizon,
   onToggleTheme,
   onOpenQuickSetup,
@@ -90,10 +80,8 @@ export function Header({
   onOpenShareCard,
   onExportCalendar,
 }: HeaderProps) {
-  const [personaOpen, setPersonaOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
-  const personaRef = useRef<HTMLDivElement>(null);
   const privacyRef = useRef<HTMLDivElement>(null);
   const mobilePrivacyRef = useRef<HTMLDivElement>(null);
   const pwa = usePwaStatus();
@@ -101,9 +89,6 @@ export function Header({
   useEffect(() => {
     function handleOutsideClick(e: MouseEvent) {
       const target = e.target as Node;
-      if (personaRef.current && !personaRef.current.contains(target)) {
-        setPersonaOpen(false);
-      }
       if (
         privacyRef.current &&
         !privacyRef.current.contains(target) &&
@@ -115,13 +100,6 @@ export function Header({
     document.addEventListener('mousedown', handleOutsideClick);
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
-
-  const currentPersonaMeta = SAMPLE_PERSONAS.find((p) => p.id === activePersona);
-  const personaButtonLabel = currentPersonaMeta
-    ? currentPersonaMeta.name
-    : transactionCount > 0
-      ? 'My Local Ledger'
-      : 'My Forecast';
 
   const privacyPopoverContent = (
     <div className="absolute left-0 z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-stone-200 bg-white p-4 shadow-xl ring-1 ring-slate-900/5 dark:border-slate-700/80 dark:bg-[#131c2e] dark:ring-white/5">
@@ -247,8 +225,8 @@ export function Header({
         {/* DESKTOP (md+): SINGLE-ROW 55px WORKSPACE HEADER                  */}
         {/* ================================================================ */}
         <div className="mx-auto hidden max-w-[1440px] flex-wrap items-center justify-between gap-2 px-5 py-2.5 md:flex xl:flex-nowrap xl:gap-2">
-          {/* Brand + Privacy / Offline Badge + Persona Switcher */}
-          <div className="flex min-w-0 flex-wrap items-center gap-2 xl:flex-nowrap">
+          {/* Brand + Privacy / Offline Badge */}
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5 xl:flex-nowrap">
             <div className="flex shrink-0 items-center gap-2">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-teal-600 to-sky-600 text-white shadow-xs ring-1 ring-teal-500/20">
                 <Waves className="h-4 w-4" strokeWidth={2.4} />
@@ -263,7 +241,7 @@ export function Header({
               <button
                 type="button"
                 onClick={() => setPrivacyOpen((o) => !o)}
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition ${
+                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium whitespace-nowrap transition ${
                   !pwa.isOnline
                     ? 'border-amber-300/90 bg-amber-50/90 text-amber-800 hover:bg-amber-100/80 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300'
                     : 'border-teal-200/80 bg-teal-50/80 text-teal-800 hover:bg-teal-100/80 dark:border-teal-800/60 dark:bg-teal-950/50 dark:text-teal-300 dark:hover:bg-teal-900/50'
@@ -279,7 +257,7 @@ export function Header({
                   <>
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500" />
                     <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                    <span className="hidden 2xl:inline">100% Local ·</span>
+                    <span className="hidden lg:inline">100% Local ·</span>
                     <span>{BACKEND_LABEL[backend]}</span>
                     {pwa.swReady && (
                       <span className="hidden rounded bg-teal-100/90 px-1 py-0.2 text-[9px] font-semibold text-teal-800 xl:inline dark:bg-teal-900/70 dark:text-teal-200">
@@ -291,99 +269,6 @@ export function Header({
               </button>
 
               {privacyOpen && privacyPopoverContent}
-            </div>
-
-            <span className="hidden h-4 w-px bg-stone-200 dark:bg-slate-800 md:inline-block" />
-
-            {/* Persona / Workspace Switcher */}
-            <div className="relative min-w-0" ref={personaRef}>
-              <button
-                type="button"
-                onClick={() => setPersonaOpen((o) => !o)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-stone-50/80 px-2 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-stone-100 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800"
-              >
-                <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                <span className="max-w-[130px] truncate 2xl:max-w-[165px]">
-                  {personaButtonLabel}
-                </span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              </button>
-
-              {personaOpen && (
-                <div className="absolute left-0 z-50 mt-2 w-80 rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl ring-1 ring-slate-900/5 dark:border-slate-700/80 dark:bg-[#131c2e]">
-                  <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Interactive Sample Personas
-                  </div>
-                  {SAMPLE_PERSONAS.map((persona) => {
-                    const isActive = activePersona === persona.id;
-                    return (
-                      <button
-                        key={persona.id}
-                        type="button"
-                        onClick={() => {
-                          onSelectPersona(persona.id);
-                          setPersonaOpen(false);
-                        }}
-                        className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition ${
-                          isActive
-                            ? 'bg-teal-50/90 dark:bg-teal-950/50'
-                            : 'hover:bg-stone-50 dark:hover:bg-slate-800/70'
-                        }`}
-                      >
-                        <div className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
-                          {isActive && (
-                            <Check className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                            {persona.name}
-                          </div>
-                          <div className="mt-0.5 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-                            {persona.subtitle}
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })}
-
-                  <div className="my-1.5 border-t border-stone-100 dark:border-slate-800" />
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPersonaOpen(false);
-                      onOpenQuickSetup();
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-semibold text-teal-700 transition hover:bg-teal-50/80 dark:text-teal-300 dark:hover:bg-teal-950/50"
-                  >
-                    <Wand2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                    Set Up Mine (60s Guided Setup)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPersonaOpen(false);
-                      onOpenImport();
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-stone-50 dark:text-slate-200 dark:hover:bg-slate-800/70"
-                  >
-                    <ClipboardPaste className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                    Paste from Bank / Upload CSV…
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onStartBlank();
-                      setPersonaOpen(false);
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-stone-50 dark:text-slate-200 dark:hover:bg-slate-800/70"
-                  >
-                    <FilePlus2 className="h-3.5 w-3.5 text-slate-400" />
-                    Start Blank Workspace
-                  </button>
-                </div>
-              )}
             </div>
           </div>
 
@@ -454,7 +339,7 @@ export function Header({
             <button
               type="button"
               onClick={onOpenAccounts}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               title="Manage Checking, Savings & Credit accounts"
             >
               <Landmark className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
@@ -480,7 +365,7 @@ export function Header({
               <button
                 type="button"
                 onClick={() => void pwa.promptInstall()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-200/90 bg-sky-50/90 px-2 py-1.5 text-xs font-semibold whitespace-nowrap text-sky-800 transition hover:bg-sky-100 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-200/90 bg-sky-50/90 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-sky-800 transition hover:bg-sky-100 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Install</span>
@@ -491,19 +376,19 @@ export function Header({
             <button
               type="button"
               onClick={onOpenBackup}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               aria-label="Encrypted Backup"
               title="Encrypted Backup & Restore"
             >
               <KeyRound className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-              <span className="hidden xl:inline">Backup</span>
+              <span className="hidden lg:inline">Backup</span>
             </button>
 
             {/* 60-Second Guided Setup Button */}
             <button
               type="button"
               onClick={onOpenQuickSetup}
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-teal-200/90 bg-teal-50/90 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-teal-800 transition hover:bg-teal-100 dark:border-teal-800/80 dark:bg-teal-950/60 dark:text-teal-300 dark:hover:bg-teal-900/60"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-teal-200/90 bg-teal-50/90 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-teal-800 transition hover:bg-teal-100 dark:border-teal-800/80 dark:bg-teal-950/60 dark:text-teal-300 dark:hover:bg-teal-900/60"
             >
               <Wand2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
               <span>60s Setup</span>
@@ -513,7 +398,7 @@ export function Header({
             <button
               type="button"
               onClick={onOpenImport}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-xs transition hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-xs transition hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-500"
             >
               <ClipboardPaste className="h-3.5 w-3.5" />
               <span>Paste / Import</span>
@@ -680,54 +565,19 @@ export function Header({
                 )}
               </div>
 
-              {/* Personas & Workspace Switcher */}
-              <div>
-                <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Switch Persona / Workspace
-                </div>
-                <div className="space-y-1.5">
-                  {SAMPLE_PERSONAS.map((persona) => {
-                    const isActive = activePersona === persona.id;
-                    return (
-                      <button
-                        key={persona.id}
-                        type="button"
-                        onClick={() => {
-                          onSelectPersona(persona.id);
-                          setMobileMoreOpen(false);
-                        }}
-                        className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left transition ${
-                          isActive
-                            ? 'border-teal-300 bg-teal-50/80 dark:border-teal-800 dark:bg-teal-950/50'
-                            : 'border-stone-200/80 bg-white dark:border-slate-800 dark:bg-slate-900/60'
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                            {persona.name}
-                          </div>
-                          <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                            {persona.subtitle}
-                          </div>
-                        </div>
-                        {isActive && (
-                          <Check className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
-                        )}
-                      </button>
-                    );
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onStartBlank();
-                      setMobileMoreOpen(false);
-                    }}
-                    className="flex min-h-[42px] w-full items-center gap-2 rounded-xl border border-stone-200/80 bg-stone-50/70 px-3 text-xs font-medium text-slate-700 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-200"
-                  >
-                    <FilePlus2 className="h-4 w-4 text-slate-400" />
-                    Start Blank Workspace
-                  </button>
-                </div>
+              {/* Reset Workspace */}
+              <div className="border-t border-stone-100 pt-3 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onResetWorkspace();
+                    setMobileMoreOpen(false);
+                  }}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-200/80 bg-rose-50/60 px-3 text-xs font-semibold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-300"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Reset Workspace &amp; Start Fresh
+                </button>
               </div>
             </div>
           </div>

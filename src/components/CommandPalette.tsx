@@ -3,7 +3,7 @@ import { CornerDownLeft, Search, X } from 'lucide-react';
 
 export interface CommandItem {
   id: string;
-  group: 'View' | 'Actions' | 'Theme & Personas';
+  group: 'View' | 'Actions' | 'Theme & Workspace';
   label: string;
   subtitle?: string;
   keywords?: string;
@@ -22,7 +22,7 @@ interface CommandPaletteProps {
 const GROUP_ORDER: Array<CommandItem['group']> = [
   'View',
   'Actions',
-  'Theme & Personas',
+  'Theme & Workspace',
 ];
 
 export function CommandPalette({
@@ -139,7 +139,7 @@ export function CommandPalette({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Type a command or search views, actions, personas…"
+            placeholder="Type a command or search views, actions, tools…"
             className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400 dark:text-white dark:placeholder:text-slate-500"
           />
           <button
