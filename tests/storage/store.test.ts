@@ -1,5 +1,6 @@
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import type {
+  Account,
   AppSettings,
   FullAppState,
   ImportedTransactionDraft,
@@ -141,6 +142,31 @@ function sampleState(): FullAppState {
         createdAt: '2026-04-01T12:05:00.000Z',
       },
     ],
+    accounts: [
+      {
+        id: 'acc-checking',
+        name: 'Primary Checking',
+        type: 'checking',
+        balance: 2450.75,
+        isPrimary: true,
+      },
+      {
+        id: 'acc-savings',
+        name: 'High-Yield Savings',
+        type: 'savings',
+        balance: 4850,
+        apy: 4.25,
+      },
+      {
+        id: 'acc-visa',
+        name: 'Everyday Rewards Visa',
+        type: 'credit',
+        balance: 4200,
+        apr: 24.9,
+        creditLimit: 8500,
+        dueDay: 15,
+      },
+    ],
   };
 }
 
@@ -168,6 +194,7 @@ describe('TideLineStore (SQLite-WASM + Persistence)', () => {
     expect(state.whatIfItems).toEqual([]);
     expect(state.priceHikes).toEqual([]);
     expect(state.savedPlans).toEqual([]);
+    expect(state.accounts).toEqual([]);
     expect(state.settings.currency).toBe('USD');
     expect(state.settings.horizonDays).toBe(90);
     expect(state.settings.safetyBuffer).toBe(500);
@@ -354,6 +381,7 @@ describe('TideLineStore (SQLite-WASM + Persistence)', () => {
       whatIfItems: [],
       priceHikes: [],
       savedPlans: [],
+      accounts: [],
     };
     await store.replaceAllData(stateB);
     expect(await store.loadState()).toEqual(stateB);
@@ -510,6 +538,86 @@ describe('TideLineStore (SQLite-WASM + Persistence)', () => {
     const upgradedState = await upgradedStore.loadState();
     expect(upgradedState.settings.startingBalance).toBe(1234);
     expect(upgradedState.savedPlans).toEqual([]);
+    expect(upgradedState.accounts).toEqual([]);
+  });
+
+  it('supports accounts CRUD, preserves order on in-place upsert across reload, and persists optional fields', async () => {
+    const sharedAdapter = new MemoryPersistenceAdapter();
+    const store1 = createTideLineStore({ adapter: sharedAdapter });
+    await store1.init();
+
+    const checking: Account = {
+      id: 'acc-1',
+      name: 'Primary Checking',
+      type: 'checking',
+      balance: 2080,
+      isPrimary: true,
+    };
+    const savings: Account = {
+      id: 'acc-2',
+      name: 'High-Yield Savings',
+      type: 'savings',
+      balance: 4850,
+      apy: 4.25,
+    };
+    const credit: Account = {
+      id: 'acc-3',
+      name: 'Visa Card',
+      type: 'credit',
+      balance: 4200,
+      apr: 24.9,
+      creditLimit: 8500,
+      dueDay: 15,
+    };
+
+    await store1.upsertAccount(checking);
+    await store1.upsertAccount(savings);
+    await store1.upsertAccount(credit);
+
+    // Update the FIRST account in place -> must remain first!
+    await store1.upsertAccount({
+      ...checking,
+      balance: 2350.5,
+      name: 'Main Checking',
+    });
+
+    // Update savings clearing APY
+    await store1.upsertAccount({
+      id: 'acc-2',
+      name: 'High-Yield Savings',
+      type: 'savings',
+      balance: 5100,
+    });
+
+    const beforeReload = await store1.loadState();
+    expect(beforeReload.accounts?.map((a) => a.id)).toEqual([
+      'acc-1',
+      'acc-2',
+      'acc-3',
+    ]);
+    expect(beforeReload.accounts?.[0]?.balance).toBe(2350.5);
+    expect(beforeReload.accounts?.[0]?.name).toBe('Main Checking');
+    expect(beforeReload.accounts?.[0]?.isPrimary).toBe(true);
+    expect('apy' in (beforeReload.accounts?.[1] ?? {})).toBe(false);
+    expect(beforeReload.accounts?.[2]).toEqual(credit);
+    await store1.close();
+
+    // Reload from persisted SQLite bytes and verify order + deletion
+    const store2 = createTideLineStore({ adapter: sharedAdapter });
+    openStores.push(store2);
+    await store2.init();
+
+    const afterReload = await store2.loadState();
+    expect(afterReload.accounts?.map((a) => a.id)).toEqual([
+      'acc-1',
+      'acc-2',
+      'acc-3',
+    ]);
+    expect(afterReload.accounts?.[0]?.balance).toBe(2350.5);
+
+    await store2.deleteAccount('acc-2');
+    const afterDelete = await store2.loadState();
+    expect(afterDelete.accounts?.map((a) => a.id)).toEqual(['acc-1', 'acc-3']);
   });
 
   it('serializes rapid concurrent writes without interleaving or losing the latest mutation', async () => {
@@ -743,6 +851,7 @@ describe('TideLineStore (SQLite-WASM + Persistence)', () => {
         .exec("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")[0]
         ?.values.map((row) => String(row[0]));
       expect(tables).toEqual([
+        'accounts',
         'meta',
         'price_hikes',
         'recurring_rules',

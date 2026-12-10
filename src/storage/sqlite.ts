@@ -155,6 +155,18 @@ CREATE TABLE IF NOT EXISTS saved_plans (
   weekly_variable_spend REAL,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS accounts (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  type TEXT NOT NULL,
+  balance REAL NOT NULL,
+  apy REAL,
+  apr REAL,
+  credit_limit REAL,
+  due_day INTEGER,
+  is_primary INTEGER NOT NULL DEFAULT 0
+);
 `;
 
 /**

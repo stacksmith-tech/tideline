@@ -3,15 +3,19 @@ import {
   Check,
   ChevronDown,
   ClipboardPaste,
+  Command,
   Database,
   Download,
   FilePlus2,
   KeyRound,
+  Landmark,
   Lock,
   Moon,
+  Redo2,
   ShieldCheck,
   Sparkles,
   Sun,
+  Undo2,
   Wand2,
   Waves,
   WifiOff,
@@ -27,6 +31,14 @@ interface HeaderProps {
   theme: ThemeMode;
   backend: PersistenceBackend;
   transactionCount: number;
+  accountCount: number;
+  runwayMonths: number | null;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  onOpenAccounts: () => void;
+  onOpenCommandPalette: () => void;
   onSelectPersona: (id: SamplePersonaId) => void;
   onStartBlank: () => void;
   onChangeHorizon: (days: HorizonDays) => void;
@@ -54,6 +66,14 @@ export function Header({
   theme,
   backend,
   transactionCount,
+  accountCount,
+  runwayMonths,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
+  onOpenAccounts,
+  onOpenCommandPalette,
   onSelectPersona,
   onStartBlank,
   onChangeHorizon,
@@ -90,10 +110,10 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-[#0f1623]/85">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
+      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 sm:px-5 xl:flex-nowrap xl:gap-2">
         {/* Brand + Privacy / Offline Badge + Persona Switcher */}
-        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:gap-3">
-          <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2 xl:flex-nowrap">
+          <div className="flex shrink-0 items-center gap-2">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-teal-600 to-sky-600 text-white shadow-xs ring-1 ring-teal-500/20">
               <Waves className="h-4 w-4" strokeWidth={2.4} />
             </div>
@@ -103,11 +123,11 @@ export function Header({
           </div>
 
           {/* Live Privacy / Offline Storage Badge */}
-          <div className="relative" ref={privacyRef}>
+          <div className="relative shrink-0" ref={privacyRef}>
             <button
               type="button"
               onClick={() => setPrivacyOpen((o) => !o)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+              className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium whitespace-nowrap transition ${
                 !pwa.isOnline
                   ? 'border-amber-300/90 bg-amber-50/90 text-amber-800 hover:bg-amber-100/80 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300'
                   : 'border-teal-200/80 bg-teal-50/80 text-teal-800 hover:bg-teal-100/80 dark:border-teal-800/60 dark:bg-teal-950/50 dark:text-teal-300 dark:hover:bg-teal-900/50'
@@ -123,7 +143,7 @@ export function Header({
                 <>
                   <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500" />
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                  <span className="hidden md:inline">100% Local ·</span>
+                  <span className="hidden 2xl:inline">100% Local ·</span>
                   <span>{BACKEND_LABEL[backend]}</span>
                   {pwa.swReady && (
                     <span className="hidden rounded bg-teal-100/90 px-1 py-0.2 text-[9px] font-semibold text-teal-800 xl:inline dark:bg-teal-900/70 dark:text-teal-200">
@@ -181,14 +201,14 @@ export function Header({
           <span className="hidden h-4 w-px bg-stone-200 dark:bg-slate-800 md:inline-block" />
 
           {/* Persona / Workspace Switcher */}
-          <div className="relative" ref={personaRef}>
+          <div className="relative min-w-0" ref={personaRef}>
             <button
               type="button"
               onClick={() => setPersonaOpen((o) => !o)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-stone-50/80 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-stone-100 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-stone-50/80 px-2 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-stone-100 dark:border-slate-700/80 dark:bg-slate-800/70 dark:text-slate-200 dark:hover:bg-slate-800"
             >
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-              <span className="max-w-[125px] truncate sm:max-w-[170px]">
+              <span className="max-w-[118px] truncate sm:max-w-[130px] 2xl:max-w-[165px]">
                 {personaButtonLabel}
               </span>
               <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-400" />
@@ -272,11 +292,11 @@ export function Header({
           </div>
         </div>
 
-        {/* Right Controls: Horizon, Theme, Install (PWA), Backup, 60s Setup, Paste/Import */}
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+        {/* Right Controls: Horizon, Undo/Redo, ⌘K, Accounts, Theme, Install (PWA), Backup, 60s Setup, Paste/Import */}
+        <div className="flex flex-wrap items-center gap-1.5 xl:flex-nowrap xl:shrink-0">
           {/* Horizon Segmented Control */}
           <div
-            className="inline-flex items-center rounded-lg border border-stone-200/90 bg-stone-100/70 p-0.5 dark:border-slate-800 dark:bg-slate-900/90"
+            className="inline-flex shrink-0 items-center rounded-lg border border-stone-200/90 bg-stone-100/70 p-0.5 dark:border-slate-800 dark:bg-slate-900/90"
             role="group"
             aria-label="Projection horizon"
           >
@@ -287,7 +307,7 @@ export function Header({
                   key={h.value}
                   type="button"
                   onClick={() => onChangeHorizon(h.value)}
-                  className={`rounded-md px-2 py-1 text-xs font-medium tabular-nums transition sm:px-2.5 ${
+                  className={`rounded-md px-2 py-1 text-xs font-medium tabular-nums transition ${
                     active
                       ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-800 dark:text-white'
                       : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
@@ -299,11 +319,61 @@ export function Header({
             })}
           </div>
 
+          {/* Subtle Undo / Redo Buttons */}
+          <div className="inline-flex shrink-0 items-center rounded-lg border border-stone-200/90 bg-white p-0.5 dark:border-slate-800 dark:bg-slate-900">
+            <button
+              type="button"
+              disabled={!canUndo}
+              onClick={onUndo}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-stone-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              aria-label="Undo (Ctrl+Z)"
+              title="Undo (⌘Z / Ctrl+Z)"
+            >
+              <Undo2 className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              disabled={!canRedo}
+              onClick={onRedo}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-stone-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+              aria-label="Redo (Ctrl+Shift+Z)"
+              title="Redo (⇧⌘Z / Ctrl+Y)"
+            >
+              <Redo2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* Command Palette (⌘K) Trigger */}
+          <button
+            type="button"
+            onClick={onOpenCommandPalette}
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2 text-[11px] font-semibold text-slate-600 transition hover:bg-stone-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            aria-label="Open command palette"
+            title="Command Palette (⌘K / Ctrl+K)"
+          >
+            <Command className="h-3 w-3" />
+            <span className="font-mono">K</span>
+          </button>
+
+          {/* Accounts & Liquidity Button */}
+          <button
+            type="button"
+            onClick={onOpenAccounts}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            title="Manage Checking, Savings & Credit accounts"
+          >
+            <Landmark className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+            <span>Accounts</span>
+            <span className="hidden rounded bg-stone-100 px-1 py-0.2 font-mono text-[10px] font-semibold tabular-nums text-slate-600 xl:inline dark:bg-slate-800 dark:text-slate-300">
+              {runwayMonths !== null ? `${runwayMonths.toFixed(1)}m` : accountCount}
+            </span>
+          </button>
+
           {/* Theme Toggle */}
           <button
             type="button"
             onClick={onToggleTheme}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-stone-200/90 bg-white text-slate-600 transition hover:bg-stone-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-stone-200/90 bg-white text-slate-600 transition hover:bg-stone-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
             title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
           >
@@ -315,10 +385,10 @@ export function Header({
             <button
               type="button"
               onClick={() => void pwa.promptInstall()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200/90 bg-sky-50/90 px-2.5 py-1.5 text-xs font-semibold text-sky-800 transition hover:bg-sky-100 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-200/90 bg-sky-50/90 px-2 py-1.5 text-xs font-semibold whitespace-nowrap text-sky-800 transition hover:bg-sky-100 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>Install App</span>
+              <span>Install</span>
             </button>
           )}
 
@@ -326,19 +396,19 @@ export function Header({
           <button
             type="button"
             onClick={onOpenBackup}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-stone-50 sm:px-3 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
             aria-label="Encrypted Backup"
             title="Encrypted Backup & Restore"
           >
             <KeyRound className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-            <span className="hidden sm:inline">Backup</span>
+            <span className="hidden xl:inline">Backup</span>
           </button>
 
           {/* 60-Second Guided Setup Button */}
           <button
             type="button"
             onClick={onOpenQuickSetup}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-teal-200/90 bg-teal-50/90 px-2.5 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 sm:px-3 dark:border-teal-800/80 dark:bg-teal-950/60 dark:text-teal-300 dark:hover:bg-teal-900/60"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-teal-200/90 bg-teal-50/90 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-teal-800 transition hover:bg-teal-100 dark:border-teal-800/80 dark:bg-teal-950/60 dark:text-teal-300 dark:hover:bg-teal-900/60"
           >
             <Wand2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
             <span>60s Setup</span>
@@ -348,7 +418,7 @@ export function Header({
           <button
             type="button"
             onClick={onOpenImport}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white shadow-xs transition hover:bg-slate-800 sm:px-3 dark:bg-teal-600 dark:hover:bg-teal-500"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-xs transition hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-500"
           >
             <ClipboardPaste className="h-3.5 w-3.5" />
             <span>Paste / Import</span>

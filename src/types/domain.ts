@@ -224,6 +224,92 @@ export interface CalendarIcsOptions {
   maxDays?: number;
 }
 
+export type AccountType = 'checking' | 'savings' | 'credit';
+
+export interface Account {
+  id: string;
+  name: string;
+  type: AccountType;
+  /** Positive for checking/savings; positive owed balance for credit cards (display as debt). */
+  balance: number;
+  /** Annual percentage yield for savings (e.g., 4.25). */
+  apy?: number;
+  /** Annual percentage rate for credit cards (e.g., 24.9). */
+  apr?: number;
+  /** Optional credit limit for utilization display. */
+  creditLimit?: number;
+  /** Optional due day of month (1-28) for credit cards. */
+  dueDay?: number;
+  isPrimary?: boolean;
+}
+
+export interface CategorySpendItem {
+  category: string;
+  total90d: number;
+  monthlyAverage: number;
+  sharePercent: number;
+  isFixed: boolean;
+}
+
+export type SmartNudgeAction =
+  | { type: 'shift_rule'; ruleId: string; deltaDays: number; label: string }
+  | {
+      type: 'transfer_savings';
+      amount: number;
+      date: IsoDate;
+      fromAccountId: string;
+      label: string;
+    }
+  | { type: 'open_tab'; tab: 'recurring' | 'transactions'; label: string }
+  | { type: 'toggle_what_if'; whatIfId: string; label: string };
+
+export interface SmartNudge {
+  id: string;
+  severity: 'critical' | 'warning' | 'opportunity';
+  title: string;
+  description: string;
+  impactLabel: string;
+  action?: SmartNudgeAction;
+}
+
+export interface FinancialInsights {
+  totalChecking: number;
+  totalSavings: number;
+  totalCreditDebt: number;
+  /** checking + savings - creditDebt */
+  netLiquidCash: number;
+  monthlyIncome: number;
+  monthlyFixedBills: number;
+  monthlyVariableBurn: number;
+  monthlyTotalOutflow: number;
+  monthlyNetCashFlow: number;
+  /** (checking + savings) / monthlyTotalOutflow (null if outflow <= 0) */
+  emergencyRunwayMonths: number | null;
+  projectedAnnualSavingsInterest: number;
+  categoryBreakdown: CategorySpendItem[];
+  smartNudges: SmartNudge[];
+}
+
+export interface CalendarDayCell {
+  date: IsoDate;
+  dayOfMonth: number;
+  inMonth: boolean;
+  point: DailyProjectionPoint | null;
+}
+
+export interface MonthlyCalendarGrid {
+  year: number;
+  /** 0-indexed month (0 = Jan .. 11 = Dec). */
+  month: number;
+  /** Human-readable month label (e.g. "January 2027"). */
+  label: string;
+  /** Always 42 cells (6 rows x 7 cols, Sun-Sat). */
+  cells: CalendarDayCell[];
+  monthInflows: number;
+  monthOutflows: number;
+  crunchDaysInMonth: number;
+}
+
 export interface CsvColumnMapping {
   dateCol: number;
   descriptionCol: number;
@@ -263,4 +349,5 @@ export interface FullAppState {
   whatIfItems: WhatIfItem[];
   priceHikes: PriceHikeAlert[];
   savedPlans?: SavedPlan[];
+  accounts?: Account[];
 }

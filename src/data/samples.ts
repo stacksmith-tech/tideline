@@ -8,6 +8,7 @@
 
 import { computeTransactionFingerprint } from '../ingest';
 import type {
+  Account,
   AppSettings,
   FullAppState,
   IsoDate,
@@ -632,6 +633,32 @@ function buildAlexPersona(ref: IsoDate): FullAppState {
     },
   ];
 
+  const accounts: Account[] = [
+    {
+      id: 'acc-alex-checking',
+      name: 'Primary Checking',
+      type: 'checking',
+      balance: 2080,
+      isPrimary: true,
+    },
+    {
+      id: 'acc-alex-savings',
+      name: 'High-Yield Savings',
+      type: 'savings',
+      balance: 4850,
+      apy: 4.25,
+    },
+    {
+      id: 'acc-alex-visa',
+      name: 'Everyday Rewards Visa',
+      type: 'credit',
+      balance: 4200,
+      apr: 24.9,
+      creditLimit: 8500,
+      dueDay: 15,
+    },
+  ];
+
   return {
     settings,
     transactions: builder.build(),
@@ -639,6 +666,7 @@ function buildAlexPersona(ref: IsoDate): FullAppState {
     whatIfItems,
     priceHikes,
     savedPlans,
+    accounts,
   };
 }
 
@@ -972,6 +1000,32 @@ function buildSamPersona(ref: IsoDate): FullAppState {
     },
   ];
 
+  const accounts: Account[] = [
+    {
+      id: 'acc-sam-checking',
+      name: 'Primary Checking',
+      type: 'checking',
+      balance: 6450,
+      isPrimary: true,
+    },
+    {
+      id: 'acc-sam-savings',
+      name: 'Tax & Emergency Reserve',
+      type: 'savings',
+      balance: 8200,
+      apy: 4.25,
+    },
+    {
+      id: 'acc-sam-amex',
+      name: 'Studio Amex',
+      type: 'credit',
+      balance: 1650,
+      apr: 21.9,
+      creditLimit: 10000,
+      dueDay: 10,
+    },
+  ];
+
   return {
     settings,
     transactions: builder.build(),
@@ -979,6 +1033,7 @@ function buildSamPersona(ref: IsoDate): FullAppState {
     whatIfItems,
     priceHikes,
     savedPlans,
+    accounts,
   };
 }
 

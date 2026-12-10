@@ -7,6 +7,8 @@
  */
 
 import type {
+  Account,
+  AccountType,
   AppSettings,
   BackupEnvelope,
   Cadence,
@@ -48,6 +50,11 @@ const VALID_WHAT_IF_TYPES = new Set<WhatIfType>([
   'recurring',
   'debt_payoff',
   'income_change',
+]);
+const VALID_ACCOUNT_TYPES = new Set<AccountType>([
+  'checking',
+  'savings',
+  'credit',
 ]);
 
 const textEncoder = new TextEncoder();
@@ -495,6 +502,45 @@ function validateSavedPlans(raw: unknown): SavedPlan[] {
   });
 }
 
+function validateAccounts(raw: unknown): Account[] {
+  if (raw === undefined) {
+    return [];
+  }
+  if (!Array.isArray(raw)) {
+    throw new Error('Invalid backup payload: accounts must be an array.');
+  }
+  return raw.map((item, idx) => {
+    if (
+      !isPlainObject(item) ||
+      !isNonEmptyString(item.id) ||
+      typeof item.name !== 'string' ||
+      !VALID_ACCOUNT_TYPES.has(item.type as AccountType) ||
+      !isFiniteNumber(item.balance) ||
+      (item.apy !== undefined && !isFiniteNumber(item.apy)) ||
+      (item.apr !== undefined && !isFiniteNumber(item.apr)) ||
+      (item.creditLimit !== undefined && !isFiniteNumber(item.creditLimit)) ||
+      (item.dueDay !== undefined &&
+        (!isFiniteNumber(item.dueDay) || !Number.isInteger(item.dueDay))) ||
+      (item.isPrimary !== undefined && typeof item.isPrimary !== 'boolean')
+    ) {
+      throw new Error(`Invalid backup payload: malformed account at index ${idx}.`);
+    }
+
+    const account: Account = {
+      id: item.id,
+      name: item.name,
+      type: item.type as AccountType,
+      balance: item.balance,
+    };
+    if (item.apy !== undefined) account.apy = item.apy;
+    if (item.apr !== undefined) account.apr = item.apr;
+    if (item.creditLimit !== undefined) account.creditLimit = item.creditLimit;
+    if (item.dueDay !== undefined) account.dueDay = item.dueDay;
+    if (item.isPrimary) account.isPrimary = true;
+    return account;
+  });
+}
+
 export function validateFullAppState(raw: unknown): FullAppState {
   if (!isPlainObject(raw)) {
     throw new Error('Invalid backup payload: expected a FullAppState object.');
@@ -506,6 +552,7 @@ export function validateFullAppState(raw: unknown): FullAppState {
     whatIfItems: validateWhatIfItems(raw.whatIfItems),
     priceHikes: validatePriceHikes(raw.priceHikes),
     savedPlans: validateSavedPlans(raw.savedPlans),
+    accounts: validateAccounts(raw.accounts),
   };
 }
 

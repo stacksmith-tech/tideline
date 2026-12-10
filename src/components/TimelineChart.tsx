@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   Calendar,
+  CalendarDays,
   CalendarPlus,
   Coffee,
   GripHorizontal,
@@ -9,10 +11,12 @@ import {
   Pin,
   PinOff,
   RotateCcw,
+  Share2,
   ShieldAlert,
   Sparkles,
   Wand2,
 } from 'lucide-react';
+import { CalendarGrid } from './CalendarGrid';
 import {
   formatCompactCurrency,
   formatCurrency,
@@ -34,6 +38,8 @@ import type {
   VariableSpendEstimate,
 } from '../types/domain';
 
+export type ForecastViewMode = 'curve' | 'calendar';
+
 interface TimelineChartProps {
   simulation: SimulationResult;
   recurringRules: readonly RecurringRule[];
@@ -42,11 +48,14 @@ interface TimelineChartProps {
   variableSpendEstimate?: VariableSpendEstimate;
   currency: string;
   theme: ThemeMode;
+  viewMode: ForecastViewMode;
+  onChangeViewMode: (mode: ForecastViewMode) => void;
   pinnedDate: IsoDate | null;
   onPinDate: (date: IsoDate | null) => void;
   onUpdateSafetyBuffer: (buffer: number) => void;
   onUpdateWeeklySpend: (weeklySpend: number) => void;
   onExportCalendar: () => void;
+  onOpenShareCard: () => void;
   onShiftRule: (ruleId: string, deltaDays: number) => void;
   onResetRuleShift: (ruleId: string) => void;
   onShiftWhatIf: (whatIfId: string, deltaDays: number) => void;
@@ -90,11 +99,14 @@ export function TimelineChart({
   variableSpendEstimate,
   currency,
   theme,
+  viewMode,
+  onChangeViewMode,
   pinnedDate,
   onPinDate,
   onUpdateSafetyBuffer,
   onUpdateWeeklySpend,
   onExportCalendar,
+  onOpenShareCard,
   onShiftRule,
   onResetRuleShift,
   onShiftWhatIf,
@@ -450,42 +462,95 @@ export function TimelineChart({
 
   return (
     <div className="flex flex-col rounded-2xl border border-stone-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800/90 dark:bg-[#0f1623]">
-      {/* Chart Header, Legend & Calendar Export */}
+      {/* Chart Header, View Mode Toggle, Legend & Actions */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-100 px-4 py-3.5 sm:px-5 dark:border-slate-800/80">
-        <div>
-          <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-            Cash-Flow Forecast
-          </h2>
-          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Hover to scrub · Tap a day to pin · Drag bill markers to reschedule
-          </p>
+        <div className="flex flex-wrap items-center gap-3">
+          <div>
+            <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-50">
+              Cash-Flow Forecast
+            </h2>
+            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+              {viewMode === 'curve'
+                ? 'Hover to scrub · Tap a day to pin · Drag bill markers to reschedule'
+                : 'Tap any calendar day below to inspect events and reschedule bills'}
+            </p>
+          </div>
+
+          {/* Crisp Curve | Calendar Segmented Toggle */}
+          <div
+            className="inline-flex items-center rounded-lg border border-stone-200/90 bg-stone-100/80 p-0.5 dark:border-slate-700/80 dark:bg-slate-900"
+            role="tablist"
+            aria-label="Forecast view mode"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'curve'}
+              onClick={() => onChangeViewMode('curve')}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                viewMode === 'curve'
+                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <Activity className="h-3 w-3" />
+              Curve
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'calendar'}
+              onClick={() => onChangeViewMode('calendar')}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
+                viewMode === 'calendar'
+                  ? 'bg-white text-slate-900 shadow-2xs dark:bg-slate-800 dark:text-white'
+                  : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+              }`}
+            >
+              <CalendarDays className="h-3 w-3" />
+              Calendar
+            </button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Crisp Legend */}
-          <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-0.5 w-3.5 rounded-full bg-teal-600 dark:bg-teal-400" />
-              Simulated
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3.5 border-t-[1.5px] border-dashed border-slate-400" />
-              Baseline
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-3.5 border-t-[1.5px] border-dashed border-amber-500" />
-              Buffer
-            </span>
-            {comparedPlans.map(({ plan }) => (
-              <span key={plan.id} className="inline-flex items-center gap-1.5">
-                <span
-                  className="h-0.5 w-3.5 rounded-full"
-                  style={{ backgroundColor: plan.color }}
-                />
-                <span className="max-w-[110px] truncate">{plan.name}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Crisp Legend (Curve mode) */}
+          {viewMode === 'curve' && (
+            <div className="mr-1 flex flex-wrap items-center gap-2.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-0.5 w-3.5 rounded-full bg-teal-600 dark:bg-teal-400" />
+                Simulated
               </span>
-            ))}
-          </div>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 border-t-[1.5px] border-dashed border-slate-400" />
+                Baseline
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3.5 border-t-[1.5px] border-dashed border-amber-500" />
+                Buffer
+              </span>
+              {comparedPlans.map(({ plan }) => (
+                <span key={plan.id} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-0.5 w-3.5 rounded-full"
+                    style={{ backgroundColor: plan.color }}
+                  />
+                  <span className="max-w-[110px] truncate">{plan.name}</span>
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Share Forecast Card PNG */}
+          <button
+            type="button"
+            onClick={onOpenShareCard}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/60 dark:hover:text-teal-300"
+            title="Create privacy-safe PNG forecast share card"
+          >
+            <Share2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+            <span>Share Card</span>
+          </button>
 
           {/* 1-Click .ics Calendar Export */}
           <button
@@ -573,11 +638,19 @@ export function TimelineChart({
         </div>
       )}
 
-      {/* Main SVG Plot Container */}
-      <div
-        ref={containerRef}
-        className="relative w-full select-none overflow-hidden px-1 pt-2 sm:px-2"
-      >
+      {/* Main Plot OR Monthly Calendar Grid */}
+      {viewMode === 'calendar' ? (
+        <CalendarGrid
+          simulation={simulation}
+          currency={currency}
+          pinnedDate={pinnedDate}
+          onPinDate={onPinDate}
+        />
+      ) : (
+        <div
+          ref={containerRef}
+          className="relative w-full select-none overflow-hidden px-1 pt-2 sm:px-2"
+        >
         <svg
           ref={svgRef}
           width={size.width}
@@ -1122,6 +1195,7 @@ export function TimelineChart({
           </div>
         )}
       </div>
+      )}
 
       {/* Pinned / Focused Day Inspector & Direct Reschedule Card */}
       {breakdownPoint && (

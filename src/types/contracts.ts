@@ -8,15 +8,18 @@
  */
 
 import type {
+  Account,
   AffordabilityResult,
   AppSettings,
   BackupEnvelope,
   CalendarIcsOptions,
   CsvColumnMapping,
   DebtPayoffSummary,
+  FinancialInsights,
   FullAppState,
   ImportedTransactionDraft,
   IsoDate,
+  MonthlyCalendarGrid,
   ParsedImportPreview,
   PlanComparisonResult,
   PriceHikeAlert,
@@ -122,6 +125,15 @@ export interface EngineModuleContract {
     simulation: SimulationResult,
     options?: CalendarIcsOptions,
   ): string;
+  computeFinancialInsights(
+    state: FullAppState,
+    simulation: SimulationResult,
+  ): FinancialInsights;
+  buildMonthlyCalendarGrid(
+    simulation: SimulationResult,
+    year: number,
+    month: number,
+  ): MonthlyCalendarGrid;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -151,6 +163,8 @@ export interface TideLineStoreApi {
   deleteWhatIf(id: string): Promise<void>;
   upsertSavedPlan(plan: SavedPlan): Promise<void>;
   deleteSavedPlan(id: string): Promise<void>;
+  upsertAccount(account: Account): Promise<void>;
+  deleteAccount(id: string): Promise<void>;
   exportEncryptedBackup(passphrase: string): Promise<BackupEnvelope>;
   importEncryptedBackup(
     envelope: BackupEnvelope | string,

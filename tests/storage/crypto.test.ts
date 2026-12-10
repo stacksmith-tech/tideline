@@ -117,6 +117,31 @@ function buildRichState(): FullAppState {
         createdAt: '2026-04-01T12:10:00.000Z',
       },
     ],
+    accounts: [
+      {
+        id: 'acc-chk',
+        name: 'Primary Checking',
+        type: 'checking',
+        balance: 3120.5,
+        isPrimary: true,
+      },
+      {
+        id: 'acc-sav',
+        name: 'Emergency Reserve',
+        type: 'savings',
+        balance: 6500,
+        apy: 4.5,
+      },
+      {
+        id: 'acc-cc',
+        name: 'Rewards Visa',
+        type: 'credit',
+        balance: 3500,
+        apr: 22.9,
+        creditLimit: 9000,
+        dueDay: 18,
+      },
+    ],
   };
 }
 
@@ -334,5 +359,6 @@ describe('Encrypted Backup Engine (PBKDF2-SHA256 + AES-256-GCM)', () => {
     expect(restored.settings).toEqual(legacyState.settings);
     expect(restored.transactions).toEqual(legacyState.transactions);
     expect(restored.savedPlans).toEqual([]);
+    expect(restored.accounts).toEqual([]);
   });
 });

@@ -6,6 +6,8 @@
 
 import type { Database, SqlValue } from 'sql.js';
 import type {
+  Account,
+  AccountType,
   AppSettings,
   BackupEnvelope,
   Cadence,
@@ -429,6 +431,49 @@ export class TideLineStore implements TideLineStoreApi {
       },
     );
 
+    const accounts = queryRows<Account>(
+      db,
+      `SELECT id, name, type, balance, apy, apr, credit_limit, due_day, is_primary
+       FROM accounts
+       ORDER BY rowid ASC`,
+      (row) => {
+        const account: Account = {
+          id: String(row.id),
+          name: String(row.name),
+          type: String(row.type) as AccountType,
+          balance: Number(row.balance),
+        };
+        if (row.apy !== null && row.apy !== undefined) {
+          const apy = Number(row.apy);
+          if (Number.isFinite(apy)) {
+            account.apy = apy;
+          }
+        }
+        if (row.apr !== null && row.apr !== undefined) {
+          const apr = Number(row.apr);
+          if (Number.isFinite(apr)) {
+            account.apr = apr;
+          }
+        }
+        if (row.credit_limit !== null && row.credit_limit !== undefined) {
+          const creditLimit = Number(row.credit_limit);
+          if (Number.isFinite(creditLimit)) {
+            account.creditLimit = creditLimit;
+          }
+        }
+        if (row.due_day !== null && row.due_day !== undefined) {
+          const dueDay = Number(row.due_day);
+          if (Number.isFinite(dueDay)) {
+            account.dueDay = dueDay;
+          }
+        }
+        if (Number(row.is_primary) !== 0) {
+          account.isPrimary = true;
+        }
+        return account;
+      },
+    );
+
     return {
       settings,
       transactions,
@@ -436,6 +481,7 @@ export class TideLineStore implements TideLineStoreApi {
       whatIfItems,
       priceHikes,
       savedPlans,
+      accounts,
     };
   }
 
@@ -528,6 +574,7 @@ export class TideLineStore implements TideLineStoreApi {
       db.run('DELETE FROM what_if_items');
       db.run('DELETE FROM price_hikes');
       db.run('DELETE FROM saved_plans');
+      db.run('DELETE FROM accounts');
 
       const metaStmt = db.prepare(
         'INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)',
@@ -670,6 +717,32 @@ export class TideLineStore implements TideLineStoreApi {
           }
         } finally {
           planStmt.free();
+        }
+      }
+
+      const accounts = state.accounts ?? [];
+      if (accounts.length > 0) {
+        const accountStmt = db.prepare(`
+          INSERT OR REPLACE INTO accounts (
+            id, name, type, balance, apy, apr, credit_limit, due_day, is_primary
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `);
+        try {
+          for (const account of accounts) {
+            accountStmt.run([
+              account.id,
+              account.name,
+              account.type,
+              account.balance,
+              account.apy ?? null,
+              account.apr ?? null,
+              account.creditLimit ?? null,
+              account.dueDay ?? null,
+              account.isPrimary ? 1 : 0,
+            ]);
+          }
+        } finally {
+          accountStmt.free();
         }
       }
     });
@@ -815,6 +888,51 @@ export class TideLineStore implements TideLineStoreApi {
   async deleteSavedPlan(id: string): Promise<void> {
     const db = await this.ensureDb();
     const stmt = db.prepare('DELETE FROM saved_plans WHERE id = ?');
+    try {
+      stmt.run([id]);
+    } finally {
+      stmt.free();
+    }
+    await this.persist();
+  }
+
+  async upsertAccount(account: Account): Promise<void> {
+    const db = await this.ensureDb();
+    const stmt = db.prepare(`
+      INSERT INTO accounts (
+        id, name, type, balance, apy, apr, credit_limit, due_day, is_primary
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        type = excluded.type,
+        balance = excluded.balance,
+        apy = excluded.apy,
+        apr = excluded.apr,
+        credit_limit = excluded.credit_limit,
+        due_day = excluded.due_day,
+        is_primary = excluded.is_primary
+    `);
+    try {
+      stmt.run([
+        account.id,
+        account.name,
+        account.type,
+        account.balance,
+        account.apy ?? null,
+        account.apr ?? null,
+        account.creditLimit ?? null,
+        account.dueDay ?? null,
+        account.isPrimary ? 1 : 0,
+      ]);
+    } finally {
+      stmt.free();
+    }
+    await this.persist();
+  }
+
+  async deleteAccount(id: string): Promise<void> {
+    const db = await this.ensureDb();
+    const stmt = db.prepare('DELETE FROM accounts WHERE id = ?');
     try {
       stmt.run([id]);
     } finally {

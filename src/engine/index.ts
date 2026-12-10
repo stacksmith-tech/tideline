@@ -10,6 +10,8 @@
  * - "Can I Afford This?" & earliest safe purchase date finder
  * - Saved Plan side-by-side projection runner
  * - RFC-5545 `.ics` calendar export
+ * - Multi-account financial insights, emergency runway, & actionable smart nudges
+ * - 42-cell Monthly Calendar grid builder
  */
 
 import type { EngineModuleContract } from '../types/contracts';
@@ -20,6 +22,8 @@ import { estimateWeeklyVariableSpend } from './variableSpend';
 import { checkAffordability } from './affordability';
 import { runPlanProjection } from './plans';
 import { generateCalendarIcs } from './calendar';
+import { computeFinancialInsights } from './insights';
+import { buildMonthlyCalendarGrid } from './calendarView';
 
 export {
   detectRecurringAndHikes,
@@ -30,6 +34,8 @@ export {
   checkAffordability,
   runPlanProjection,
   generateCalendarIcs,
+  computeFinancialInsights,
+  buildMonthlyCalendarGrid,
 };
 
 // Type-level verification that exports satisfy EngineModuleContract
@@ -42,4 +48,6 @@ export const _engineContractCheck: EngineModuleContract = {
   checkAffordability,
   runPlanProjection,
   generateCalendarIcs,
+  computeFinancialInsights,
+  buildMonthlyCalendarGrid,
 };

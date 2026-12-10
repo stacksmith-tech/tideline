@@ -6,6 +6,7 @@ import {
   type SamplePersonaId,
 } from '../data/samples';
 import {
+  computeFinancialInsights,
   detectRecurringAndHikes,
   estimateWeeklyVariableSpend,
   runPlanProjection,
@@ -19,8 +20,10 @@ import type {
   TideLineStoreApi,
 } from '../types/contracts';
 import type {
+  Account,
   AppSettings,
   BackupEnvelope,
+  FinancialInsights,
   FullAppState,
   ImportedTransactionDraft,
   PlanComparisonResult,
@@ -54,6 +57,16 @@ export interface QuickSetupPayload {
   recurringRules: RecurringRule[];
 }
 
+interface UndoSnapshot {
+  settings: AppSettings;
+  recurringRules: RecurringRule[];
+  whatIfItems: WhatIfItem[];
+  savedPlans: SavedPlan[];
+  accounts: Account[];
+}
+
+const MAX_UNDO_HISTORY = 25;
+
 const DEFAULT_SETTINGS: AppSettings = {
   startingBalance: 0,
   balanceAsOfDate: todayIso(),
@@ -72,13 +85,59 @@ const EMPTY_STATE: FullAppState = {
   whatIfItems: [],
   priceHikes: [],
   savedPlans: [],
+  accounts: [],
 };
+
+function makeDefaultPrimaryChecking(balance: number): Account {
+  return {
+    id: 'acct-checking-main',
+    name: 'Primary Checking',
+    type: 'checking',
+    balance: Math.round(balance * 100) / 100,
+    isPrimary: true,
+  };
+}
+
+function findPrimaryCheckingIndex(accounts: readonly Account[]): number {
+  const primaryIdx = accounts.findIndex((a) => a.type === 'checking' && a.isPrimary);
+  if (primaryIdx >= 0) return primaryIdx;
+  return accounts.findIndex((a) => a.type === 'checking');
+}
+
+function ensureSyncedAccounts(
+  accounts: readonly Account[] | undefined,
+  startingBalance: number,
+): Account[] {
+  const list = accounts ? accounts.map((a) => ({ ...a })) : [];
+  if (list.length === 0) {
+    return [makeDefaultPrimaryChecking(startingBalance)];
+  }
+  const idx = findPrimaryCheckingIndex(list);
+  if (idx >= 0) {
+    list[idx] = {
+      ...list[idx],
+      balance: Math.round(startingBalance * 100) / 100,
+      isPrimary: true,
+    };
+    return list;
+  }
+  return [makeDefaultPrimaryChecking(startingBalance), ...list];
+}
+
+function takeSnapshot(s: FullAppState): UndoSnapshot {
+  return structuredClone({
+    settings: s.settings,
+    recurringRules: s.recurringRules,
+    whatIfItems: s.whatIfItems,
+    savedPlans: s.savedPlans ?? [],
+    accounts: s.accounts ?? [],
+  });
+}
 
 function mergeDetectedRules(
   existingRules: readonly RecurringRule[],
   detectedRules: readonly RecurringRule[],
 ): RecurringRule[] {
-  // Keep user-created manual rules, and preserve active/dayShiftOverride on matched auto-detected merchants.
   const manualRules = existingRules.filter((r) => !r.isAutoDetected);
   const existingAutoByKey = new Map<string, RecurringRule>();
   for (const r of existingRules) {
@@ -109,11 +168,35 @@ function mergeDetectedRules(
 export function useTideLine() {
   const storeRef = useRef<TideLineStoreApi | null>(null);
   const [state, setState] = useState<FullAppState>(EMPTY_STATE);
+  const stateRef = useRef<FullAppState>(EMPTY_STATE);
+  stateRef.current = state;
+
   const [isReady, setIsReady] = useState(false);
   const [backend, setBackend] = useState<PersistenceBackend>('memory');
   const [comparedPlanIds, setComparedPlanIds] = useState<string[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [initError, setInitError] = useState<string | null>(null);
+
+  // Undo / Redo stacks (up to 25 snapshots)
+  const [undoStack, setUndoStack] = useState<UndoSnapshot[]>([]);
+  const [redoStack, setRedoStack] = useState<UndoSnapshot[]>([]);
+  const lastCoalesceRef = useRef<{ key: string; ts: number }>({ key: '', ts: 0 });
+
+  const recordUndoPoint = useCallback((coalesceKey?: string) => {
+    const now = Date.now();
+    if (
+      coalesceKey &&
+      lastCoalesceRef.current.key === coalesceKey &&
+      now - lastCoalesceRef.current.ts < 650
+    ) {
+      lastCoalesceRef.current.ts = now;
+      return;
+    }
+    lastCoalesceRef.current = { key: coalesceKey ?? '', ts: now };
+    const snap = takeSnapshot(stateRef.current);
+    setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), snap]);
+    setRedoStack([]);
+  }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -173,25 +256,29 @@ export function useTideLine() {
               ...alex.settings,
               theme: prefersDark ? 'dark' : 'light',
             },
+            accounts: ensureSyncedAccounts(alex.accounts, alex.settings.startingBalance),
           };
-          // If the detection engine produces price hikes or rules, keep Alex's deterministic set
-          // which already matches the engine contracts cleanly.
           await store.replaceAllData(seeded);
           if (!cancelled) {
             setState(seeded);
             setIsReady(true);
           }
         } else {
-          // Ensure priceHikes are populated if transactions exist and priceHikes wasn't stored
-          let hydrated = loaded;
-          if (loaded.priceHikes.length === 0 && loaded.transactions.length > 0) {
+          let hydrated: FullAppState = {
+            ...loaded,
+            accounts:
+              loaded.accounts && loaded.accounts.length > 0
+                ? loaded.accounts
+                : [makeDefaultPrimaryChecking(loaded.settings.startingBalance)],
+          };
+          if (hydrated.priceHikes.length === 0 && hydrated.transactions.length > 0) {
             const detected = detectRecurringAndHikes(
-              loaded.transactions,
-              loaded.settings.balanceAsOfDate,
+              hydrated.transactions,
+              hydrated.settings.balanceAsOfDate,
             );
             if (detected.priceHikes.length > 0) {
               hydrated = {
-                ...loaded,
+                ...hydrated,
                 priceHikes: detected.priceHikes,
               };
             }
@@ -205,7 +292,6 @@ export function useTideLine() {
           setInitError(
             err instanceof Error ? err.message : 'Failed to initialize local database.',
           );
-          // Still show sample persona in memory so the UI stays usable
           const fallback = getSamplePersona('alex', todayIso());
           setState(fallback);
           setIsReady(true);
@@ -234,6 +320,14 @@ export function useTideLine() {
   const savedPlans: SavedPlan[] = useMemo(
     () => state.savedPlans ?? [],
     [state.savedPlans],
+  );
+
+  const accounts: Account[] = useMemo(
+    () =>
+      state.accounts && state.accounts.length > 0
+        ? state.accounts
+        : [makeDefaultPrimaryChecking(state.settings.startingBalance)],
+    [state.accounts, state.settings.startingBalance],
   );
 
   const comparedPlans: PlanComparisonResult[] = useMemo(() => {
@@ -265,20 +359,107 @@ export function useTideLine() {
     [state.transactions, state.recurringRules, state.settings.balanceAsOfDate],
   );
 
+  const insights: FinancialInsights = useMemo(
+    () =>
+      computeFinancialInsights(
+        {
+          ...state,
+          accounts,
+        },
+        simulation,
+      ),
+    [state, accounts, simulation],
+  );
+
   const existingFingerprints = useMemo(
     () => new Set(state.transactions.map((t) => t.fingerprint)),
     [state.transactions],
   );
 
-  const updateSettings = useCallback((patch: Partial<AppSettings>) => {
-    setState((prev) => {
-      const nextSettings: AppSettings = { ...prev.settings, ...patch };
-      void storeRef.current?.saveSettings(nextSettings).catch((err) => {
-        console.error('Failed to persist settings:', err);
-      });
-      return { ...prev, settings: nextSettings };
+  const undo = useCallback(() => {
+    if (undoStack.length === 0) return;
+    const previous = undoStack[undoStack.length - 1];
+    const currentSnap = takeSnapshot(stateRef.current);
+    setUndoStack((prev) => prev.slice(0, -1));
+    setRedoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), currentSnap]);
+
+    const nextState: FullAppState = {
+      ...stateRef.current,
+      settings: previous.settings,
+      recurringRules: previous.recurringRules,
+      whatIfItems: previous.whatIfItems,
+      savedPlans: previous.savedPlans,
+      accounts: previous.accounts,
+    };
+    setState(nextState);
+    void storeRef.current?.replaceAllData(nextState).catch((err) => {
+      console.error('Failed to persist undo state:', err);
     });
-  }, []);
+    addToast('Undid last change', 'Press Ctrl+Shift+Z or Redo to restore.', 'info');
+  }, [undoStack, addToast]);
+
+  const redo = useCallback(() => {
+    if (redoStack.length === 0) return;
+    const restored = redoStack[redoStack.length - 1];
+    const currentSnap = takeSnapshot(stateRef.current);
+    setRedoStack((prev) => prev.slice(0, -1));
+    setUndoStack((prev) => [...prev.slice(-(MAX_UNDO_HISTORY - 1)), currentSnap]);
+
+    const nextState: FullAppState = {
+      ...stateRef.current,
+      settings: restored.settings,
+      recurringRules: restored.recurringRules,
+      whatIfItems: restored.whatIfItems,
+      savedPlans: restored.savedPlans,
+      accounts: restored.accounts,
+    };
+    setState(nextState);
+    void storeRef.current?.replaceAllData(nextState).catch((err) => {
+      console.error('Failed to persist redo state:', err);
+    });
+    addToast('Redid change', undefined, 'info');
+  }, [redoStack, addToast]);
+
+  const updateSettings = useCallback(
+    (patch: Partial<AppSettings>, opts?: { skipUndo?: boolean; coalesceKey?: string }) => {
+      if (!opts?.skipUndo && !('theme' in patch && Object.keys(patch).length === 1)) {
+        const key =
+          opts?.coalesceKey ??
+          ('weeklyVariableSpend' in patch
+            ? 'weeklyVariableSpend'
+            : 'safetyBuffer' in patch
+              ? 'safetyBuffer'
+              : undefined);
+        recordUndoPoint(key);
+      }
+
+      setState((prev) => {
+        const nextSettings: AppSettings = { ...prev.settings, ...patch };
+        void storeRef.current?.saveSettings(nextSettings).catch((err) => {
+          console.error('Failed to persist settings:', err);
+        });
+
+        let nextAccounts = prev.accounts;
+        if (patch.startingBalance !== undefined) {
+          const synced = ensureSyncedAccounts(prev.accounts, nextSettings.startingBalance);
+          const primaryIdx = findPrimaryCheckingIndex(synced);
+          if (primaryIdx >= 0) {
+            void storeRef.current?.upsertAccount(synced[primaryIdx]).catch((err) => {
+              console.error('Failed to sync primary checking account:', err);
+            });
+          }
+          nextAccounts = synced;
+        }
+
+        return {
+          ...prev,
+          settings: nextSettings,
+          accounts: nextAccounts,
+        };
+      });
+    },
+    [recordUndoPoint],
+  );
 
   const toggleTheme = useCallback(() => {
     setState((prev) => {
@@ -291,6 +472,7 @@ export function useTideLine() {
 
   const loadPersona = useCallback(
     async (personaId: SamplePersonaId) => {
+      recordUndoPoint();
       const fresh = getSamplePersona(personaId, todayIso());
       const nextState: FullAppState = {
         ...fresh,
@@ -299,6 +481,7 @@ export function useTideLine() {
           theme: state.settings.theme,
           horizonDays: state.settings.horizonDays,
         },
+        accounts: ensureSyncedAccounts(fresh.accounts, fresh.settings.startingBalance),
       };
       setState(nextState);
       setComparedPlanIds([]);
@@ -309,14 +492,15 @@ export function useTideLine() {
       }
       addToast(
         personaId === 'alex' ? 'Loaded Alex — City Renter' : 'Loaded Sam — Freelancer Buffer',
-        '5 months of local transactions, recurring bills, and What-If scenarios ready.',
+        '5 months of local transactions, multi-account balances, and What-If scenarios ready.',
         'success',
       );
     },
-    [state.settings.theme, state.settings.horizonDays, addToast],
+    [state.settings.theme, state.settings.horizonDays, recordUndoPoint, addToast],
   );
 
   const startBlank = useCallback(async () => {
+    recordUndoPoint();
     const blankState: FullAppState = {
       settings: {
         startingBalance: 2500,
@@ -333,6 +517,7 @@ export function useTideLine() {
       whatIfItems: [],
       priceHikes: [],
       savedPlans: [],
+      accounts: [makeDefaultPrimaryChecking(2500)],
     };
     setState(blankState);
     setComparedPlanIds([]);
@@ -343,16 +528,24 @@ export function useTideLine() {
     }
     addToast(
       'Started a clean workspace',
-      'Import a bank CSV/OFX statement or add recurring bills to simulate.',
+      'Import a bank paste/CSV or run 60s Setup to forecast.',
       'info',
     );
-  }, [state.settings.horizonDays, state.settings.currency, state.settings.theme, addToast]);
+  }, [
+    state.settings.horizonDays,
+    state.settings.currency,
+    state.settings.theme,
+    recordUndoPoint,
+    addToast,
+  ]);
 
   const applyQuickSetup = useCallback(
     async (payload: QuickSetupPayload) => {
+      recordUndoPoint();
+      const roundedStart = Math.round(payload.startingBalance * 100) / 100;
       const nextState: FullAppState = {
         settings: {
-          startingBalance: Math.round(payload.startingBalance * 100) / 100,
+          startingBalance: roundedStart,
           balanceAsOfDate: todayIso(),
           safetyBuffer: Math.max(0, Math.round(payload.safetyBuffer * 100) / 100),
           horizonDays: state.settings.horizonDays,
@@ -369,6 +562,7 @@ export function useTideLine() {
         whatIfItems: [],
         priceHikes: [],
         savedPlans: [],
+        accounts: [makeDefaultPrimaryChecking(roundedStart)],
       };
       setState(nextState);
       setComparedPlanIds([]);
@@ -385,126 +579,234 @@ export function useTideLine() {
         'success',
       );
     },
-    [state.settings.horizonDays, state.settings.currency, state.settings.theme, addToast],
+    [
+      state.settings.horizonDays,
+      state.settings.currency,
+      state.settings.theme,
+      recordUndoPoint,
+      addToast,
+    ],
   );
 
-  const upsertRule = useCallback((rule: RecurringRule) => {
-    setState((prev) => {
-      const idx = prev.recurringRules.findIndex((r) => r.id === rule.id);
-      const nextRules =
-        idx >= 0
-          ? prev.recurringRules.map((r) => (r.id === rule.id ? rule : r))
-          : [rule, ...prev.recurringRules];
-      void storeRef.current?.upsertRecurringRule(rule).catch((err) => {
-        console.error('Failed to persist recurring rule:', err);
-      });
-      return { ...prev, recurringRules: nextRules };
-    });
-  }, []);
-
-  const deleteRule = useCallback((id: string) => {
-    setState((prev) => {
-      void storeRef.current?.deleteRecurringRule(id).catch((err) => {
-        console.error('Failed to delete recurring rule:', err);
-      });
-      return {
-        ...prev,
-        recurringRules: prev.recurringRules.filter((r) => r.id !== id),
-      };
-    });
-  }, []);
-
-  const shiftRule = useCallback((ruleId: string, deltaDays: number) => {
-    if (deltaDays === 0) return;
-    setState((prev) => {
-      let updated: RecurringRule | null = null;
-      const nextRules = prev.recurringRules.map((r) => {
-        if (r.id !== ruleId) return r;
-        updated = shiftRuleDate(r, deltaDays);
-        return updated;
-      });
-      if (updated) {
-        void storeRef.current?.upsertRecurringRule(updated).catch((err) => {
-          console.error('Failed to persist shifted rule:', err);
-        });
-      }
-      return { ...prev, recurringRules: nextRules };
-    });
-  }, []);
-
-  const resetRuleShift = useCallback((ruleId: string) => {
-    setState((prev) => {
-      let updated: RecurringRule | null = null;
-      const nextRules = prev.recurringRules.map((r) => {
-        if (r.id !== ruleId) return r;
-        updated = { ...r, dayShiftOverride: 0 };
-        return updated;
-      });
-      if (updated) {
-        void storeRef.current?.upsertRecurringRule(updated).catch(() => {});
-      }
-      return { ...prev, recurringRules: nextRules };
-    });
-  }, []);
-
-  const upsertWhatIfItem = useCallback((item: WhatIfItem) => {
-    setState((prev) => {
-      const idx = prev.whatIfItems.findIndex((w) => w.id === item.id);
-      const nextItems =
-        idx >= 0
-          ? prev.whatIfItems.map((w) => (w.id === item.id ? item : w))
-          : [item, ...prev.whatIfItems];
-      void storeRef.current?.upsertWhatIf(item).catch((err) => {
-        console.error('Failed to persist What-If:', err);
-      });
-      return { ...prev, whatIfItems: nextItems };
-    });
-  }, []);
-
-  const toggleWhatIf = useCallback((id: string) => {
-    setState((prev) => {
-      let updated: WhatIfItem | null = null;
-      const nextItems = prev.whatIfItems.map((w) => {
-        if (w.id !== id) return w;
-        updated = { ...w, enabled: !w.enabled };
-        return updated;
-      });
-      if (updated) {
-        void storeRef.current?.upsertWhatIf(updated).catch(() => {});
-      }
-      return { ...prev, whatIfItems: nextItems };
-    });
-  }, []);
-
-  const deleteWhatIfItem = useCallback((id: string) => {
-    setState((prev) => {
-      void storeRef.current?.deleteWhatIf(id).catch(() => {});
-      return {
-        ...prev,
-        whatIfItems: prev.whatIfItems.filter((w) => w.id !== id),
-      };
-    });
-  }, []);
-
-  const shiftWhatIfDate = useCallback((id: string, deltaDays: number) => {
-    if (deltaDays === 0) return;
-    setState((prev) => {
-      let updated: WhatIfItem | null = null;
-      const nextItems = prev.whatIfItems.map((w) => {
-        if (w.id !== id) return w;
-        updated = {
-          ...w,
-          startDate: addDaysIso(w.startDate, deltaDays),
-          endDate: w.endDate ? addDaysIso(w.endDate, deltaDays) : undefined,
+  const upsertAccount = useCallback(
+    (account: Account) => {
+      recordUndoPoint();
+      setState((prev) => {
+        const currentList =
+          prev.accounts && prev.accounts.length > 0
+            ? prev.accounts
+            : [makeDefaultPrimaryChecking(prev.settings.startingBalance)];
+        const existsIdx = currentList.findIndex((a) => a.id === account.id);
+        const normalized: Account = {
+          ...account,
+          balance: Math.round(account.balance * 100) / 100,
         };
-        return updated;
+        const nextAccounts =
+          existsIdx >= 0
+            ? currentList.map((a) => (a.id === normalized.id ? normalized : a))
+            : [...currentList, normalized];
+
+        void storeRef.current?.upsertAccount(normalized).catch((err) => {
+          console.error('Failed to persist account:', err);
+        });
+
+        // Bidirectionally sync primary checking balance with settings.startingBalance
+        const primaryIdx = findPrimaryCheckingIndex(nextAccounts);
+        const isPrimaryChecking =
+          primaryIdx >= 0 && nextAccounts[primaryIdx].id === normalized.id;
+
+        if (isPrimaryChecking && normalized.balance !== prev.settings.startingBalance) {
+          const nextSettings: AppSettings = {
+            ...prev.settings,
+            startingBalance: normalized.balance,
+          };
+          void storeRef.current?.saveSettings(nextSettings).catch((err) => {
+            console.error('Failed to sync startingBalance from primary checking:', err);
+          });
+          return {
+            ...prev,
+            settings: nextSettings,
+            accounts: nextAccounts,
+          };
+        }
+
+        return {
+          ...prev,
+          accounts: nextAccounts,
+        };
       });
-      if (updated) {
-        void storeRef.current?.upsertWhatIf(updated).catch(() => {});
-      }
-      return { ...prev, whatIfItems: nextItems };
-    });
-  }, []);
+    },
+    [recordUndoPoint],
+  );
+
+  const deleteAccount = useCallback(
+    (id: string) => {
+      recordUndoPoint();
+      setState((prev) => {
+        const currentList = prev.accounts ?? [];
+        const target = currentList.find((a) => a.id === id);
+        if (!target || target.isPrimary) return prev;
+        void storeRef.current?.deleteAccount(id).catch((err) => {
+          console.error('Failed to delete account:', err);
+        });
+        return {
+          ...prev,
+          accounts: currentList.filter((a) => a.id !== id),
+        };
+      });
+    },
+    [recordUndoPoint],
+  );
+
+  const upsertRule = useCallback(
+    (rule: RecurringRule) => {
+      recordUndoPoint();
+      setState((prev) => {
+        const idx = prev.recurringRules.findIndex((r) => r.id === rule.id);
+        const nextRules =
+          idx >= 0
+            ? prev.recurringRules.map((r) => (r.id === rule.id ? rule : r))
+            : [rule, ...prev.recurringRules];
+        void storeRef.current?.upsertRecurringRule(rule).catch((err) => {
+          console.error('Failed to persist recurring rule:', err);
+        });
+        return { ...prev, recurringRules: nextRules };
+      });
+    },
+    [recordUndoPoint],
+  );
+
+  const deleteRule = useCallback(
+    (id: string) => {
+      recordUndoPoint();
+      setState((prev) => {
+        void storeRef.current?.deleteRecurringRule(id).catch((err) => {
+          console.error('Failed to delete recurring rule:', err);
+        });
+        return {
+          ...prev,
+          recurringRules: prev.recurringRules.filter((r) => r.id !== id),
+        };
+      });
+    },
+    [recordUndoPoint],
+  );
+
+  const shiftRule = useCallback(
+    (ruleId: string, deltaDays: number) => {
+      if (deltaDays === 0) return;
+      recordUndoPoint(`shift-${ruleId}`);
+      setState((prev) => {
+        let updated: RecurringRule | null = null;
+        const nextRules = prev.recurringRules.map((r) => {
+          if (r.id !== ruleId) return r;
+          updated = shiftRuleDate(r, deltaDays);
+          return updated;
+        });
+        if (updated) {
+          void storeRef.current?.upsertRecurringRule(updated).catch((err) => {
+            console.error('Failed to persist shifted rule:', err);
+          });
+        }
+        return { ...prev, recurringRules: nextRules };
+      });
+    },
+    [recordUndoPoint],
+  );
+
+  const resetRuleShift = useCallback(
+    (ruleId: string) => {
+      recordUndoPoint();
+      setState((prev) => {
+        let updated: RecurringRule | null = null;
+        const nextRules = prev.recurringRules.map((r) => {
+          if (r.id !== ruleId) return r;
+          updated = { ...r, dayShiftOverride: 0 };
+          return updated;
+        });
+        if (updated) {
+          void storeRef.current?.upsertRecurringRule(updated).catch(() => {});
+        }
+        return { ...prev, recurringRules: nextRules };
+      });
+    },
+    [recordUndoPoint],
+  );
+
+  const upsertWhatIfItem = useCallback(
+    (item: WhatIfItem) => {
+      recordUndoPoint(`whatif-${item.id}`);
+      setState((prev) => {
+        const idx = prev.whatIfItems.findIndex((w) => w.id === item.id);
+        const nextItems =
+          idx >= 0
+            ? prev.whatIfItems.map((w) => (w.id === item.id ? item : w))
+            : [item, ...prev.whatIfItems];
+        void storeRef.current?.upsertWhatIf(item).catch((err) => {
+          console.error('Failed to persist What-If:', err);
+        });
+        return { ...prev, whatIfItems: nextItems };
+      });
+    },
+    [recordUndoPoint],
+  );
+
+  const toggleWhatIf = useCallback(
+    (id: string) => {
+      recordUndoPoint();
+      setState((prev) => {
+        let updated: WhatIfItem | null = null;
+        const nextItems = prev.whatIfItems.map((w) => {
+          if (w.id !== id) return w;
+          updated = { ...w, enabled: !w.enabled };
+          return updated;
+        });
+        if (updated) {
+          void storeRef.current?.upsertWhatIf(updated).catch(() => {});
+        }
+        return { ...prev, whatIfItems: nextItems };
+      });
+    },
+    [recordUndoPoint],
+  );
+
+  const deleteWhatIfItem = useCallback(
+    (id: string) => {
+      recordUndoPoint();
+      setState((prev) => {
+        void storeRef.current?.deleteWhatIf(id).catch(() => {});
+        return {
+          ...prev,
+          whatIfItems: prev.whatIfItems.filter((w) => w.id !== id),
+        };
+      });
+    },
+    [recordUndoPoint],
+  );
+
+  const shiftWhatIfDate = useCallback(
+    (id: string, deltaDays: number) => {
+      if (deltaDays === 0) return;
+      recordUndoPoint(`shift-wi-${id}`);
+      setState((prev) => {
+        let updated: WhatIfItem | null = null;
+        const nextItems = prev.whatIfItems.map((w) => {
+          if (w.id !== id) return w;
+          updated = {
+            ...w,
+            startDate: addDaysIso(w.startDate, deltaDays),
+            endDate: w.endDate ? addDaysIso(w.endDate, deltaDays) : undefined,
+          };
+          return updated;
+        });
+        if (updated) {
+          void storeRef.current?.upsertWhatIf(updated).catch(() => {});
+        }
+        return { ...prev, whatIfItems: nextItems };
+      });
+    },
+    [recordUndoPoint],
+  );
 
   const toggleComparePlan = useCallback((planId: string) => {
     setComparedPlanIds((prev) =>
@@ -518,6 +820,7 @@ export function useTideLine() {
     (name: string, color: string) => {
       const trimmed = name.trim();
       if (!trimmed) return;
+      recordUndoPoint();
       const enabledWhatIfIds = state.whatIfItems
         .filter((w) => w.enabled)
         .map((w) => w.id);
@@ -550,13 +853,14 @@ export function useTideLine() {
         'success',
       );
     },
-    [state.whatIfItems, state.settings.weeklyVariableSpend, addToast],
+    [state.whatIfItems, state.settings.weeklyVariableSpend, recordUndoPoint, addToast],
   );
 
   const applySavedPlan = useCallback(
     async (planId: string) => {
       const plan = (state.savedPlans ?? []).find((p) => p.id === planId);
       if (!plan) return;
+      recordUndoPoint();
       const enabledSet = new Set(plan.enabledWhatIfIds);
       const nextWhatIfs = state.whatIfItems.map((item) => ({
         ...item,
@@ -590,19 +894,23 @@ export function useTideLine() {
         'info',
       );
     },
-    [state, addToast],
+    [state, recordUndoPoint, addToast],
   );
 
-  const deleteSavedPlan = useCallback((planId: string) => {
-    setState((prev) => ({
-      ...prev,
-      savedPlans: (prev.savedPlans ?? []).filter((p) => p.id !== planId),
-    }));
-    setComparedPlanIds((prev) => prev.filter((id) => id !== planId));
-    void storeRef.current?.deleteSavedPlan(planId).catch((err) => {
-      console.error('Failed to delete saved plan:', err);
-    });
-  }, []);
+  const deleteSavedPlan = useCallback(
+    (planId: string) => {
+      recordUndoPoint();
+      setState((prev) => ({
+        ...prev,
+        savedPlans: (prev.savedPlans ?? []).filter((p) => p.id !== planId),
+      }));
+      setComparedPlanIds((prev) => prev.filter((id) => id !== planId));
+      void storeRef.current?.deleteSavedPlan(planId).catch((err) => {
+        console.error('Failed to delete saved plan:', err);
+      });
+    },
+    [recordUndoPoint],
+  );
 
   const reconcileBalance = useCallback(
     (actualBalance: number, expectedBalance: number) => {
@@ -632,6 +940,7 @@ export function useTideLine() {
   );
 
   const rerunDetection = useCallback(async () => {
+    recordUndoPoint();
     const detected = detectRecurringAndHikes(
       state.transactions,
       state.settings.balanceAsOfDate,
@@ -661,13 +970,14 @@ export function useTideLine() {
       `Detected ${detected.rules.length} recurring patterns and ${detected.priceHikes.length} price hike${detected.priceHikes.length === 1 ? '' : 's'}.`,
       'success',
     );
-  }, [state, addToast]);
+  }, [state, recordUndoPoint, addToast]);
 
   const importTransactions = useCallback(
     async (
       drafts: readonly ImportedTransactionDraft[],
       options: ImportOptions,
     ): Promise<AddTransactionsResult> => {
+      recordUndoPoint();
       const store = storeRef.current;
       let result: AddTransactionsResult;
       if (store) {
@@ -714,13 +1024,15 @@ export function useTideLine() {
         }
       }
 
+      const nextStartingBalance =
+        options.newStartingBalance !== undefined &&
+        Number.isFinite(options.newStartingBalance)
+          ? options.newStartingBalance
+          : state.settings.startingBalance;
+
       const nextSettings: AppSettings = {
         ...state.settings,
-        startingBalance:
-          options.newStartingBalance !== undefined &&
-          Number.isFinite(options.newStartingBalance)
-            ? options.newStartingBalance
-            : state.settings.startingBalance,
+        startingBalance: nextStartingBalance,
       };
 
       const nextState: FullAppState = {
@@ -730,6 +1042,7 @@ export function useTideLine() {
         whatIfItems: state.whatIfItems,
         priceHikes: nextPriceHikes,
         savedPlans: state.savedPlans ?? [],
+        accounts: ensureSyncedAccounts(state.accounts, nextStartingBalance),
       };
 
       setState(nextState);
@@ -749,7 +1062,7 @@ export function useTideLine() {
 
       return result;
     },
-    [state, addToast],
+    [state, recordUndoPoint, addToast],
   );
 
   const exportBackup = useCallback(
@@ -774,18 +1087,26 @@ export function useTideLine() {
         throw new Error('Local store is not initialized yet.');
       }
       const restored = await storeRef.current.importEncryptedBackup(envelope, passphrase);
-      let hydrated = restored;
-      if (restored.priceHikes.length === 0 && restored.transactions.length > 0) {
+      let hydrated: FullAppState = {
+        ...restored,
+        accounts: ensureSyncedAccounts(
+          restored.accounts,
+          restored.settings.startingBalance,
+        ),
+      };
+      if (hydrated.priceHikes.length === 0 && hydrated.transactions.length > 0) {
         const detected = detectRecurringAndHikes(
-          restored.transactions,
-          restored.settings.balanceAsOfDate,
+          hydrated.transactions,
+          hydrated.settings.balanceAsOfDate,
         );
         if (detected.priceHikes.length > 0) {
-          hydrated = { ...restored, priceHikes: detected.priceHikes };
+          hydrated = { ...hydrated, priceHikes: detected.priceHikes };
         }
       }
       setState(hydrated);
       setComparedPlanIds([]);
+      setUndoStack([]);
+      setRedoStack([]);
       addToast(
         'Backup restored successfully',
         `Loaded ${hydrated.transactions.length} transactions and ${hydrated.whatIfItems.length} What-If scenarios.`,
@@ -800,9 +1121,13 @@ export function useTideLine() {
     state,
     simulation,
     savedPlans,
+    accounts,
+    insights,
     comparedPlanIds,
     comparedPlans,
     variableSpendEstimate,
+    canUndo: undoStack.length > 0,
+    canRedo: redoStack.length > 0,
     isReady,
     backend,
     initError,
@@ -810,11 +1135,15 @@ export function useTideLine() {
     toasts,
     addToast,
     dismissToast,
+    undo,
+    redo,
     updateSettings,
     toggleTheme,
     loadPersona,
     startBlank,
     applyQuickSetup,
+    upsertAccount,
+    deleteAccount,
     upsertRule,
     deleteRule,
     shiftRule,

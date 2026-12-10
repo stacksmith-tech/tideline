@@ -1,7 +1,29 @@
-import { useMemo, useRef, useState } from 'react';
-import { ClipboardPaste, Sparkles, Wand2, Waves, X } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  CalendarDays,
+  CalendarPlus,
+  ClipboardPaste,
+  KeyRound,
+  Landmark,
+  ListOrdered,
+  Moon,
+  Redo2,
+  RefreshCw,
+  Repeat,
+  Share2,
+  Sparkles,
+  Sun,
+  Undo2,
+  UserCheck,
+  Wand2,
+  Waves,
+  X,
+} from 'lucide-react';
+import { AccountsModal } from './components/AccountsModal';
 import { AffordabilityBar } from './components/AffordabilityBar';
 import { BackupModal } from './components/BackupModal';
+import { CommandPalette, type CommandItem } from './components/CommandPalette';
 import { Header } from './components/Header';
 import { ImportModal } from './components/ImportModal';
 import { KpiStrip } from './components/KpiStrip';
@@ -9,33 +31,52 @@ import { LowerWorkspace, type WorkspaceTab } from './components/LowerWorkspace';
 import { PlanCompareBar } from './components/PlanCompareBar';
 import { QuickSetupModal } from './components/QuickSetupModal';
 import { ReconcileModal } from './components/ReconcileModal';
-import { TimelineChart } from './components/TimelineChart';
+import { ShareCardModal } from './components/ShareCardModal';
+import {
+  TimelineChart,
+  type ForecastViewMode,
+} from './components/TimelineChart';
 import { ToastContainer } from './components/ToastContainer';
 import { WhatIfPanel } from './components/WhatIfPanel';
 import { SAMPLE_PERSONAS, todayIso } from './data/samples';
 import { generateCalendarIcs } from './engine';
 import { useTideLine } from './state/useTideLine';
-import type { IsoDate } from './types/domain';
+import type { IsoDate, SmartNudge } from './types/domain';
+
+function isEditableElement(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  return target.isContentEditable;
+}
 
 export function App() {
   const {
     state,
     simulation,
     savedPlans,
+    accounts,
+    insights,
     comparedPlanIds,
     comparedPlans,
     variableSpendEstimate,
+    canUndo,
+    canRedo,
     isReady,
     backend,
     existingFingerprints,
     toasts,
     addToast,
     dismissToast,
+    undo,
+    redo,
     updateSettings,
     toggleTheme,
     loadPersona,
     startBlank,
     applyQuickSetup,
+    upsertAccount,
+    deleteAccount,
     upsertRule,
     deleteRule,
     shiftRule,
@@ -59,11 +100,50 @@ export function App() {
   const [importOpen, setImportOpen] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [reconcileOpen, setReconcileOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>('recurring');
+  const [accountsOpen, setAccountsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+
+  const [forecastView, setForecastView] = useState<ForecastViewMode>('curve');
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('insights');
   const [pinnedDate, setPinnedDate] = useState<IsoDate | null>(null);
   const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const lowerWorkspaceRef = useRef<HTMLDivElement>(null);
+
+  // Global keyboard shortcuts: Cmd/Ctrl+K (Palette), Cmd/Ctrl+Z (Undo), Cmd/Ctrl+Shift+Z / Ctrl+Y (Redo)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+
+      if (e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((open) => !open);
+        return;
+      }
+
+      if (isEditableElement(e.target)) return;
+
+      if (e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          redo();
+        } else {
+          undo();
+        }
+        return;
+      }
+
+      if (e.key.toLowerCase() === 'y' && e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        redo();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [undo, redo]);
 
   const expectedBalanceToday = useMemo(() => {
     const today = todayIso();
@@ -71,12 +151,12 @@ export function App() {
     return todayPt ? todayPt.scenarioBalance : state.settings.startingBalance;
   }, [simulation.points, state.settings.startingBalance]);
 
-  const handleJumpToPriceHikes = () => {
-    setActiveTab('recurring');
+  const handleJumpToTab = useCallback((tab: WorkspaceTab) => {
+    setActiveTab(tab);
     lowerWorkspaceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
+  }, []);
 
-  const handleExportCalendar = () => {
+  const handleExportCalendar = useCallback(() => {
     const ics = generateCalendarIcs(simulation, {
       includeBills: true,
       includeCrunchAlerts: true,
@@ -97,7 +177,247 @@ export function App() {
       'Open tideline-bills-and-alerts.ics to add bill due dates & crunch alerts to Apple, Google, or Outlook Calendar.',
       'success',
     );
-  };
+  }, [simulation, addToast]);
+
+  const handleExecuteNudge = useCallback(
+    (nudge: SmartNudge) => {
+      const action = nudge.action;
+      if (!action) return;
+
+      if (action.type === 'shift_rule') {
+        shiftRule(action.ruleId, action.deltaDays);
+        addToast(
+          `Applied: ${action.label}`,
+          `${nudge.impactLabel} — press Ctrl+Z anytime to undo.`,
+          'success',
+        );
+        return;
+      }
+
+      if (action.type === 'transfer_savings') {
+        upsertWhatIfItem({
+          id: `wi-savings-bridge-${Date.now()}`,
+          title: 'Transfer from Savings',
+          type: 'one_time',
+          enabled: true,
+          amount: Math.abs(action.amount),
+          startDate: action.date,
+          color: '#0ea5e9',
+        });
+        addToast(
+          `Added $${action.amount.toLocaleString('en-US')} Savings Transfer`,
+          `Scheduled on ${action.date} to bridge the cash dip.`,
+          'success',
+        );
+        return;
+      }
+
+      if (action.type === 'open_tab') {
+        handleJumpToTab(action.tab);
+        return;
+      }
+
+      if (action.type === 'toggle_what_if') {
+        const target = state.whatIfItems.find((w) => w.id === action.whatIfId);
+        if (target && !target.enabled) {
+          toggleWhatIf(target.id);
+          addToast(
+            `Enabled "${target.title}"`,
+            nudge.impactLabel,
+            'success',
+          );
+        }
+      }
+    },
+    [shiftRule, upsertWhatIfItem, handleJumpToTab, state.whatIfItems, toggleWhatIf, addToast],
+  );
+
+  const commands: CommandItem[] = useMemo(
+    () => [
+      // View
+      {
+        id: 'view-calendar',
+        group: 'View',
+        label: 'Switch to Monthly Calendar View',
+        subtitle: 'Inspect daily balances & bills on a 7-column calendar',
+        keywords: 'calendar month grid schedule',
+        icon: <CalendarDays className="h-4 w-4" />,
+        onSelect: () => setForecastView('calendar'),
+      },
+      {
+        id: 'view-curve',
+        group: 'View',
+        label: 'Switch to Cash-Flow Curve View',
+        subtitle: 'Interactive 60fps balance line with drag-reschedule',
+        keywords: 'chart curve graph timeline',
+        icon: <Activity className="h-4 w-4" />,
+        onSelect: () => setForecastView('curve'),
+      },
+      {
+        id: 'tab-insights',
+        group: 'View',
+        label: 'Jump to Insights & Smart Nudges',
+        subtitle: 'Emergency runway, category spend, and 1-click fixes',
+        keywords: 'insights runway nudges spending',
+        icon: <Sparkles className="h-4 w-4" />,
+        onSelect: () => handleJumpToTab('insights'),
+      },
+      {
+        id: 'tab-recurring',
+        group: 'View',
+        label: 'Jump to Recurring & Price Hikes',
+        subtitle: 'Manage bills, income cadence, and subscription creep',
+        keywords: 'recurring bills subscriptions hikes',
+        icon: <Repeat className="h-4 w-4" />,
+        onSelect: () => handleJumpToTab('recurring'),
+      },
+      {
+        id: 'tab-transactions',
+        group: 'View',
+        label: 'Jump to Transactions Ledger',
+        subtitle: 'Search all local SQLite bank transactions',
+        keywords: 'transactions ledger history search',
+        icon: <ListOrdered className="h-4 w-4" />,
+        onSelect: () => handleJumpToTab('transactions'),
+      },
+      // Actions
+      {
+        id: 'action-reconcile',
+        group: 'Actions',
+        label: 'Check-In Balance (5-Second Reconcile)',
+        subtitle: 'Sync today’s actual checking balance against forecast',
+        keywords: 'reconcile checkin sync balance',
+        icon: <RefreshCw className="h-4 w-4" />,
+        onSelect: () => setReconcileOpen(true),
+      },
+      {
+        id: 'action-accounts',
+        group: 'Actions',
+        label: 'Manage Accounts (Checking, Savings, Credit)',
+        subtitle: 'Edit balances, APY, APR, and credit utilization',
+        keywords: 'accounts savings checking credit card debt',
+        icon: <Landmark className="h-4 w-4" />,
+        onSelect: () => setAccountsOpen(true),
+      },
+      {
+        id: 'action-quick-setup',
+        group: 'Actions',
+        label: '60-Second Guided Quick Setup',
+        subtitle: 'Build a personal forecast with zero uploads',
+        keywords: 'setup wizard onboarding quick',
+        icon: <Wand2 className="h-4 w-4" />,
+        onSelect: () => setQuickSetupOpen(true),
+      },
+      {
+        id: 'action-import',
+        group: 'Actions',
+        label: 'Paste from Bank / Import CSV or OFX',
+        subtitle: 'Copy-paste straight off any bank page or drop a file',
+        keywords: 'paste import csv ofx bank statement',
+        icon: <ClipboardPaste className="h-4 w-4" />,
+        onSelect: () => setImportOpen(true),
+      },
+      {
+        id: 'action-share',
+        group: 'Actions',
+        label: 'Share Privacy-Safe Forecast Card (PNG)',
+        subtitle: 'Download a blurred or full 1200×675 forecast snapshot',
+        keywords: 'share png image card screenshot privacy',
+        icon: <Share2 className="h-4 w-4" />,
+        onSelect: () => setShareOpen(true),
+      },
+      {
+        id: 'action-ics',
+        group: 'Actions',
+        label: 'Export Calendar Reminders (.ics)',
+        subtitle: 'Download upcoming bills & crunch alerts for Apple/Google Cal',
+        keywords: 'export ics calendar reminders',
+        icon: <CalendarPlus className="h-4 w-4" />,
+        onSelect: handleExportCalendar,
+      },
+      {
+        id: 'action-backup',
+        group: 'Actions',
+        label: 'Encrypted Local Backup / Restore',
+        subtitle: 'AES-256-GCM passphrase-protected .tideline.enc vault',
+        keywords: 'backup restore encrypt export',
+        icon: <KeyRound className="h-4 w-4" />,
+        onSelect: () => setBackupOpen(true),
+      },
+      {
+        id: 'action-undo',
+        group: 'Actions',
+        label: 'Undo Last Change',
+        shortcut: '⌘Z',
+        disabled: !canUndo,
+        icon: <Undo2 className="h-4 w-4" />,
+        onSelect: undo,
+      },
+      {
+        id: 'action-redo',
+        group: 'Actions',
+        label: 'Redo Change',
+        shortcut: '⇧⌘Z',
+        disabled: !canRedo,
+        icon: <Redo2 className="h-4 w-4" />,
+        onSelect: redo,
+      },
+      // Theme & Personas
+      {
+        id: 'theme-toggle',
+        group: 'Theme & Personas',
+        label:
+          state.settings.theme === 'dark'
+            ? 'Switch to Light Theme'
+            : 'Switch to Dark Theme',
+        keywords: 'theme dark light appearance mode',
+        icon:
+          state.settings.theme === 'dark' ? (
+            <Sun className="h-4 w-4" />
+          ) : (
+            <Moon className="h-4 w-4" />
+          ),
+        onSelect: toggleTheme,
+      },
+      {
+        id: 'persona-alex',
+        group: 'Theme & Personas',
+        label: 'Load Sample Persona: Alex — City Renter',
+        subtitle: 'Biweekly salary, rent crunch, 2 price hikes, 3 accounts',
+        keywords: 'alex sample persona renter',
+        icon: <UserCheck className="h-4 w-4" />,
+        onSelect: () => {
+          setPinnedDate(null);
+          setBannerDismissed(false);
+          void loadPersona('alex');
+        },
+      },
+      {
+        id: 'persona-sam',
+        group: 'Theme & Personas',
+        label: 'Load Sample Persona: Sam — Freelancer Buffer',
+        subtitle: 'Irregular invoices, quarterly IRS tax, studio rent',
+        keywords: 'sam sample persona freelancer',
+        icon: <UserCheck className="h-4 w-4" />,
+        onSelect: () => {
+          setPinnedDate(null);
+          setBannerDismissed(false);
+          void loadPersona('sam');
+        },
+      },
+    ],
+    [
+      canUndo,
+      canRedo,
+      undo,
+      redo,
+      state.settings.theme,
+      toggleTheme,
+      loadPersona,
+      handleJumpToTab,
+      handleExportCalendar,
+    ],
+  );
 
   const activePersonaMeta = SAMPLE_PERSONAS.find(
     (p) => p.id === state.settings.activePersona,
@@ -126,6 +446,14 @@ export function App() {
         theme={state.settings.theme}
         backend={backend}
         transactionCount={state.transactions.length}
+        accountCount={accounts.length}
+        runwayMonths={insights.emergencyRunwayMonths}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={undo}
+        onRedo={redo}
+        onOpenAccounts={() => setAccountsOpen(true)}
+        onOpenCommandPalette={() => setPaletteOpen(true)}
         onSelectPersona={(id) => {
           setPinnedDate(null);
           setBannerDismissed(false);
@@ -219,7 +547,7 @@ export function App() {
           </div>
         )}
 
-        {/* Executive KPI Ribbon (Safe to Spend Today, Starting Balance + Check-In, Crunch, Net Impact) */}
+        {/* Executive KPI Ribbon */}
         <KpiStrip
           settings={state.settings}
           simulation={simulation}
@@ -230,7 +558,7 @@ export function App() {
           }
           onUpdateSafetyBuffer={(safetyBuffer) => updateSettings({ safetyBuffer })}
           onOpenReconcile={() => setReconcileOpen(true)}
-          onJumpToPriceHikes={handleJumpToPriceHikes}
+          onJumpToPriceHikes={() => handleJumpToTab('recurring')}
           onSelectDate={(date) => setPinnedDate(date)}
         />
 
@@ -249,7 +577,7 @@ export function App() {
           }}
         />
 
-        {/* Hero Simulation Workspace: Plan Compare + Timeline Chart (8 cols) + What-If Studio (4 cols) */}
+        {/* Hero Simulation Workspace: Plan Compare + Forecast (Curve/Calendar) + What-If Studio */}
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
           <div className="space-y-3.5 lg:col-span-8">
             <PlanCompareBar
@@ -272,6 +600,8 @@ export function App() {
               variableSpendEstimate={variableSpendEstimate}
               currency={state.settings.currency}
               theme={state.settings.theme}
+              viewMode={forecastView}
+              onChangeViewMode={setForecastView}
               pinnedDate={pinnedDate}
               onPinDate={setPinnedDate}
               onUpdateSafetyBuffer={(safetyBuffer) =>
@@ -281,6 +611,7 @@ export function App() {
                 updateSettings({ weeklyVariableSpend })
               }
               onExportCalendar={handleExportCalendar}
+              onOpenShareCard={() => setShareOpen(true)}
               onShiftRule={shiftRule}
               onResetRuleShift={resetRuleShift}
               onShiftWhatIf={shiftWhatIfDate}
@@ -299,16 +630,19 @@ export function App() {
           </div>
         </div>
 
-        {/* Lower Tabbed Workspace: Recurring & Price Hikes + Transactions Ledger */}
+        {/* Lower Tabbed Workspace: Insights + Recurring & Hikes + Transactions */}
         <div ref={lowerWorkspaceRef}>
           <LowerWorkspace
             activeTab={activeTab}
             onChangeTab={setActiveTab}
+            insights={insights}
             rules={state.recurringRules}
             priceHikes={state.priceHikes}
             transactions={state.transactions}
             referenceDate={state.settings.balanceAsOfDate}
             currency={state.settings.currency}
+            onExecuteNudge={handleExecuteNudge}
+            onOpenAccounts={() => setAccountsOpen(true)}
             onUpsertRule={upsertRule}
             onDeleteRule={deleteRule}
             onResetRuleShift={resetRuleShift}
@@ -323,10 +657,21 @@ export function App() {
             TideLine — Local-first cash-flow &amp; What-If simulator. Everything runs inside your browser.
           </span>
           <span className="tabular-nums">
-            Zero cloud accounts · Offline PWA · Encrypted AES-256-GCM backups
+            Zero cloud accounts · Offline PWA · Encrypted AES-256-GCM backups · ⌘K Palette
           </span>
         </footer>
       </main>
+
+      {/* Multi-Account Checking / Savings / Credit Modal */}
+      <AccountsModal
+        open={accountsOpen}
+        onClose={() => setAccountsOpen(false)}
+        accounts={accounts}
+        insights={insights}
+        currency={state.settings.currency}
+        onUpsertAccount={upsertAccount}
+        onDeleteAccount={deleteAccount}
+      />
 
       {/* 60-Second Guided Quick Setup Wizard */}
       <QuickSetupModal
@@ -362,12 +707,37 @@ export function App() {
         onCommitImport={importTransactions}
       />
 
+      {/* Privacy-Safe Shareable Forecast PNG Modal */}
+      <ShareCardModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        simulation={simulation}
+        insights={insights}
+        comparedPlans={comparedPlans}
+        currency={state.settings.currency}
+        theme={state.settings.theme}
+        onDownloaded={() =>
+          addToast(
+            'Forecast card PNG downloaded',
+            'Saved as tideline-forecast-card.png.',
+            'success',
+          )
+        }
+      />
+
       {/* Encrypted Backup / Restore Modal */}
       <BackupModal
         open={backupOpen}
         onClose={() => setBackupOpen(false)}
         onExportBackup={exportBackup}
         onRestoreBackup={restoreBackup}
+      />
+
+      {/* Global Command Palette (⌘K / Ctrl+K) */}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        commands={commands}
       />
 
       {/* Floating Toasts */}
