@@ -139,7 +139,7 @@ export function MobileTabBar({
                     Paste / Import
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    Bank activity or file
+                    PDF, CSV, or copy-paste
                   </div>
                 </div>
               </button>

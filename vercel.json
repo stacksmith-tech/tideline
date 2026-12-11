@@ -75,11 +75,24 @@
           "value": "application/wasm"
         }
       ]
+    },
+    {
+      "source": "/pdf.worker.min.mjs",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        },
+        {
+          "key": "Content-Type",
+          "value": "application/javascript; charset=utf-8"
+        }
+      ]
     }
   ],
   "rewrites": [
     {
-      "source": "/((?!assets/|sw\\.js$|manifest\\.webmanifest$|sql-wasm\\.wasm$|icon-192\\.png$|icon-512\\.png$|icon\\.svg$|_headers$).*)",
+      "source": "/((?!assets/|sw\\.js$|manifest\\.webmanifest$|sql-wasm\\.wasm$|pdf\\.worker\\.min\\.mjs$|icon-192\\.png$|icon-512\\.png$|icon\\.svg$|_headers$).*)",
       "destination": "/index.html"
     }
   ]

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'tideline-cache-v1';
+const CACHE_NAME = 'tideline-cache-v2';
 
 const PRECACHE_URLS = [
   '/',
@@ -21,6 +21,7 @@ const DEV_BYPASS_PREFIXES = [
 
 const CACHE_FIRST_EXACT_PATHS = new Set([
   '/sql-wasm.wasm',
+  '/pdf.worker.min.mjs',
   '/manifest.webmanifest',
   '/icon-192.png',
   '/icon-512.png',
@@ -125,7 +126,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-First for WASM, hashed Vite assets, manifest, and icons
+  // Cache-First for WASM, PDF worker, hashed Vite assets, manifest, and icons
   if (isCacheFirstPath(url.pathname)) {
     event.respondWith(cacheFirst(request));
     return;

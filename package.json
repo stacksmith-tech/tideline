@@ -9,10 +9,11 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "postinstall": "node -e \"const fs=require('fs');const path=require('path');const src=path.join('node_modules','sql.js','dist','sql-wasm.wasm');if(fs.existsSync(src)){fs.mkdirSync('public',{recursive:true});fs.copyFileSync(src,path.join('public','sql-wasm.wasm'));}\""
+    "postinstall": "node -e \"const fs=require('fs');const path=require('path');fs.mkdirSync('public',{recursive:true});const files=[[path.join('node_modules','sql.js','dist','sql-wasm.wasm'),path.join('public','sql-wasm.wasm')],[path.join('node_modules','pdfjs-dist','legacy','build','pdf.worker.min.mjs'),path.join('public','pdf.worker.min.mjs')]];for(const [src,dst] of files){if(fs.existsSync(src))fs.copyFileSync(src,dst);}\""
   },
   "dependencies": {
     "lucide-react": "^0.487.0",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "sql.js": "^1.13.0"

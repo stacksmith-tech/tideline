@@ -685,7 +685,7 @@ export function QuickSetupModal({
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
                   {isFirstRun
-                    ? 'Private on this device · No bank login or PDF uploads required'
+                    ? 'Private on this device · No bank login required · Works with PDF statements too'
                     : 'Updates your balance & recurring bills while keeping your history and saved plans intact.'}
                 </p>
               </div>

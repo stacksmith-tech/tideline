@@ -23,6 +23,12 @@ import {
   type PasteParseOptions,
   type PastedBankPreview,
 } from './paste';
+import {
+  parsePdfBankStatement,
+  PdfPasswordRequiredError,
+  type PdfParseOptions,
+  type ParsedPdfPreview,
+} from './pdf';
 
 export {
   parseCsvRaw,
@@ -35,9 +41,16 @@ export {
   deduplicateTransactions,
   parsePastedBankText,
   getSamplePastedBankText,
+  parsePdfBankStatement,
+  PdfPasswordRequiredError,
 };
 
-export type { PasteParseOptions, PastedBankPreview };
+export type {
+  PasteParseOptions,
+  PastedBankPreview,
+  PdfParseOptions,
+  ParsedPdfPreview,
+};
 
 function isOfxContent(fileName: string, content: string): boolean {
   if (/\.(ofx|qfx)$/i.test(fileName.trim())) {

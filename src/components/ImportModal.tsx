@@ -5,6 +5,9 @@ import {
   ChevronDown,
   ClipboardPaste,
   Eraser,
+  FileText,
+  KeyRound,
+  Loader2,
   Lock,
   Sparkles,
   Upload,
@@ -13,10 +16,14 @@ import {
 import {
   getSamplePastedBankText,
   parsePastedBankText,
+  parsePdfBankStatement,
   parseStatementFile,
+  PdfPasswordRequiredError,
+  type ParsedPdfPreview,
   type PastedBankPreview,
 } from '../ingest';
 import {
+  formatCurrencyExact,
   formatShortDate,
   formatSignedCurrency,
   getCategoryTone,
@@ -54,6 +61,10 @@ const LAYOUT_LABELS: Record<PastedBankPreview['detectedLayout'], string> = {
   empty: 'Waiting for paste',
 };
 
+function isPdfFile(file: File): boolean {
+  return /\.pdf$/i.test(file.name.trim()) || file.type === 'application/pdf';
+}
+
 export function ImportModal({
   open,
   initialTab = 'paste',
@@ -65,6 +76,8 @@ export function ImportModal({
   onCommitImport,
 }: ImportModalProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const pdfRunIdRef = useRef(0);
+  const lastAutofilledPdfRef = useRef<string | null>(null);
   const [activeTab, setActiveTab] = useState<ImportModalTab>(initialTab);
 
   // Paste tab state
@@ -73,13 +86,31 @@ export function ImportModal({
   const [treatUnsignedAsExpense, setTreatUnsignedAsExpense] = useState(true);
   const [showSignOptions, setShowSignOptions] = useState(false);
 
-  // File upload tab state
+  // File upload tab state (CSV / OFX / QFX)
   const [draggingOver, setDraggingOver] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
   const [rawContent, setRawContent] = useState<string | null>(null);
   const [mappingOverride, setMappingOverride] = useState<CsvColumnMapping | undefined>(
     undefined,
   );
+
+  // Local PDF state
+  const [pdfBuffer, setPdfBuffer] = useState<ArrayBuffer | null>(null);
+  const [pdfPreview, setPdfPreview] = useState<ParsedPdfPreview | null>(null);
+  const [pdfParsing, setPdfParsing] = useState(false);
+  const [pdfProgress, setPdfProgress] = useState<{
+    page: number;
+    totalPages: number;
+  } | null>(null);
+  const [pdfPasswordRequired, setPdfPasswordRequired] = useState<
+    'need_password' | 'incorrect_password' | null
+  >(null);
+  const [pdfPassword, setPdfPassword] = useState('');
+  const [pdfPasswordInput, setPdfPasswordInput] = useState('');
+  const [pdfRetryNonce, setPdfRetryNonce] = useState(0);
+  const [pdfInvertSign, setPdfInvertSign] = useState(false);
+  const [pdfTreatUnsignedAsExpense, setPdfTreatUnsignedAsExpense] = useState(true);
+  const [showPdfSignOptions, setShowPdfSignOptions] = useState(false);
 
   // Shared post-import options
   const [rerunDetection, setRerunDetection] = useState(true);
@@ -105,6 +136,82 @@ export function ImportModal({
     return () => window.removeEventListener('keydown', handleKey);
   }, [open, onClose]);
 
+  // Local async PDF parsing whenever buffer or PDF parse options change
+  useEffect(() => {
+    if (!pdfBuffer) return;
+
+    const runId = ++pdfRunIdRef.current;
+    let cancelled = false;
+    setPdfParsing(true);
+    setPdfProgress(null);
+    setErrorMsg(null);
+
+    void (async () => {
+      try {
+        const preview = await parsePdfBankStatement(
+          pdfBuffer.slice(0),
+          existingFingerprints,
+          {
+            invertSign: pdfInvertSign,
+            treatUnsignedAsExpense: pdfTreatUnsignedAsExpense,
+            password: pdfPassword || undefined,
+            referenceDate,
+            onProgress: (page, totalPages) => {
+              if (!cancelled && pdfRunIdRef.current === runId) {
+                setPdfProgress({ page, totalPages });
+              }
+            },
+          },
+        );
+
+        if (cancelled || pdfRunIdRef.current !== runId) return;
+
+        setPdfPreview(preview);
+        setPdfPasswordRequired(null);
+        setPdfParsing(false);
+
+        if (
+          preview.detectedEndingBalance != null &&
+          Number.isFinite(preview.detectedEndingBalance) &&
+          fileName &&
+          lastAutofilledPdfRef.current !== fileName
+        ) {
+          lastAutofilledPdfRef.current = fileName;
+          setBalanceInput(preview.detectedEndingBalance.toFixed(2));
+        }
+      } catch (err) {
+        if (cancelled || pdfRunIdRef.current !== runId) return;
+        setPdfParsing(false);
+        setPdfPreview(null);
+
+        if (err instanceof PdfPasswordRequiredError) {
+          setPdfPasswordRequired(err.reason);
+          setErrorMsg(null);
+        } else {
+          setPdfPasswordRequired(null);
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : 'Could not read this PDF file locally.',
+          );
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    pdfBuffer,
+    existingFingerprints,
+    pdfInvertSign,
+    pdfTreatUnsignedAsExpense,
+    pdfPassword,
+    pdfRetryNonce,
+    referenceDate,
+    fileName,
+  ]);
+
   const pastePreview: PastedBankPreview | null = useMemo(() => {
     if (!pastedText.trim()) return null;
     try {
@@ -126,7 +233,7 @@ export function ImportModal({
   ]);
 
   const filePreview: ParsedImportPreview | null = useMemo(() => {
-    if (!fileName || rawContent === null) return null;
+    if (!fileName || rawContent === null || pdfBuffer !== null) return null;
     try {
       return parseStatementFile(
         fileName,
@@ -138,7 +245,7 @@ export function ImportModal({
       console.error('File parse failed:', err);
       return null;
     }
-  }, [fileName, rawContent, existingFingerprints, mappingOverride]);
+  }, [fileName, rawContent, pdfBuffer, existingFingerprints, mappingOverride]);
 
   const effectiveMapping: CsvColumnMapping | null =
     mappingOverride ?? filePreview?.suggestedMapping ?? null;
@@ -162,13 +269,33 @@ export function ImportModal({
   const activeTransactions: ImportedTransactionDraft[] =
     activeTab === 'paste'
       ? pastePreview?.transactions ?? []
-      : filePreview?.transactions ?? [];
+      : pdfBuffer
+        ? pdfPreview?.transactions ?? []
+        : filePreview?.transactions ?? [];
   const activeNewCount =
     activeTab === 'paste'
       ? pastePreview?.newCount ?? 0
-      : filePreview?.newCount ?? 0;
+      : pdfBuffer
+        ? pdfPreview?.newCount ?? 0
+        : filePreview?.newCount ?? 0;
+
+  const resetPdfState = () => {
+    pdfRunIdRef.current += 1;
+    lastAutofilledPdfRef.current = null;
+    setPdfBuffer(null);
+    setPdfPreview(null);
+    setPdfParsing(false);
+    setPdfProgress(null);
+    setPdfPasswordRequired(null);
+    setPdfPassword('');
+    setPdfPasswordInput('');
+    setPdfInvertSign(false);
+    setPdfTreatUnsignedAsExpense(true);
+    setShowPdfSignOptions(false);
+  };
 
   const loadFileText = (name: string, text: string) => {
+    resetPdfState();
     setErrorMsg(null);
     setFileName(name);
     setRawContent(text);
@@ -177,6 +304,24 @@ export function ImportModal({
 
   const handleSelectedFile = (file: File | undefined) => {
     if (!file) return;
+
+    if (isPdfFile(file)) {
+      setErrorMsg(null);
+      setRawContent(null);
+      setMappingOverride(undefined);
+      resetPdfState();
+      setFileName(file.name);
+      void file
+        .arrayBuffer()
+        .then((buf) => {
+          setPdfBuffer(buf);
+        })
+        .catch(() => {
+          setErrorMsg('Could not read the selected PDF file.');
+        });
+      return;
+    }
+
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -187,6 +332,19 @@ export function ImportModal({
       setErrorMsg('Could not read the selected file.');
     };
     reader.readAsText(file);
+  };
+
+  const handleUnlockPdf = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pdfPasswordInput) return;
+    setPdfPassword(pdfPasswordInput);
+    setPdfRetryNonce((n) => n + 1);
+  };
+
+  const handleApplyDetectedEndingBalance = () => {
+    if (pdfPreview?.detectedEndingBalance == null) return;
+    setBalanceInput(pdfPreview.detectedEndingBalance.toFixed(2));
+    setUpdateBalance(true);
   };
 
   const handleTrySamplePaste = () => {
@@ -216,7 +374,9 @@ export function ImportModal({
         setFileName(null);
         setRawContent(null);
         setMappingOverride(undefined);
+        resetPdfState();
       }
+      setUpdateBalance(false);
       onClose();
     } catch (err) {
       setErrorMsg(
@@ -231,6 +391,13 @@ export function ImportModal({
     effectiveMapping !== null &&
     effectiveMapping.amountCol === null &&
     (effectiveMapping.debitCol !== null || effectiveMapping.creditCol !== null);
+
+  const detectedEndingBalanceApplied =
+    pdfPreview?.detectedEndingBalance != null &&
+    updateBalance &&
+    Math.abs(
+      Number.parseFloat(balanceInput) - pdfPreview.detectedEndingBalance,
+    ) < 0.005;
 
   return (
     <div
@@ -256,7 +423,7 @@ export function ImportModal({
                 Import Transactions
               </h2>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Paste straight off any bank page or drop a CSV/OFX file — parsed 100% locally.
+                Paste straight off any bank page or drop a bank PDF, CSV, or statement file — read 100% locally.
               </p>
             </div>
             <button
@@ -476,7 +643,7 @@ export function ImportModal({
                       </span>
                     </div>
                     <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                      {pastePreview.transactions.length} parsed transaction
+                      {pastePreview.transactions.length} parsed item
                       {pastePreview.transactions.length === 1 ? '' : 's'}
                     </span>
                   </div>
@@ -573,7 +740,7 @@ export function ImportModal({
                     </table>
                     {pastePreview.transactions.length > 10 && (
                       <div className="border-t border-stone-100 bg-stone-50/60 px-3 py-1.5 text-center text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
-                        Showing first 10 of {pastePreview.transactions.length} parsed transactions
+                        Showing first 10 of {pastePreview.transactions.length} parsed items
                       </div>
                     )}
                   </div>
@@ -582,7 +749,7 @@ export function ImportModal({
             </div>
           )}
 
-          {/* TAB 2: UPLOAD CSV / OFX */}
+          {/* TAB 2: BANK STATEMENT FILE (PDF / CSV / OFX / QFX) */}
           {activeTab === 'file' && (
             <div className="space-y-4">
               {/* Dropzone */}
@@ -598,7 +765,7 @@ export function ImportModal({
                   handleSelectedFile(e.dataTransfer.files[0]);
                 }}
                 onClick={() => fileInputRef.current?.click()}
-                className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-8 text-center transition ${
+                className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-6 py-7 text-center transition ${
                   draggingOver
                     ? 'border-teal-500 bg-teal-50/70 dark:bg-teal-950/40'
                     : 'border-stone-200 bg-stone-50/60 hover:border-stone-300 hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900/40 dark:hover:border-slate-600'
@@ -607,26 +774,337 @@ export function ImportModal({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept=".csv,.ofx,.qfx,text/csv"
+                  accept=".pdf,.csv,.ofx,.qfx,application/pdf,text/csv"
                   className="hidden"
                   onChange={(e) => {
                     handleSelectedFile(e.target.files?.[0]);
                     e.target.value = '';
                   }}
                 />
-                <Upload className="h-6 w-6 text-slate-400" />
+                {pdfBuffer ? (
+                  <FileText className="h-6 w-6 text-teal-600 dark:text-teal-400" />
+                ) : (
+                  <Upload className="h-6 w-6 text-slate-400" />
+                )}
                 <p className="mt-2 text-xs font-semibold text-slate-800 dark:text-slate-100">
                   {fileName
                     ? `Loaded: ${fileName} (click or drop to replace)`
-                    : 'Drop a bank .CSV, .OFX, or .QFX file here, or click to browse'}
+                    : 'Drop a bank PDF, CSV, or statement file'}
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  Works with Chase, Mercury, Amex, Capital One, Bank of America, and standard OFX/QFX exports.
+                  PDF · CSV · OFX · QFX — read 100% locally on this device, never uploaded
                 </p>
               </div>
 
-              {/* Live Parsed Preview & Interactive CSV Column Mapper */}
-              {filePreview && (
+              {/* Local PDF Reading Progress */}
+              {pdfParsing && (
+                <div className="flex items-center gap-3 rounded-xl border border-teal-200/80 bg-teal-50/60 px-4 py-3.5 text-xs text-teal-900 dark:border-teal-900/60 dark:bg-teal-950/35 dark:text-teal-200">
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-teal-600 dark:text-teal-400" />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold">
+                      {pdfProgress
+                        ? `Reading PDF locally on this device (Page ${pdfProgress.page} of ${pdfProgress.totalPages})…`
+                        : 'Reading PDF locally on this device…'}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-teal-700/80 dark:text-teal-300/80">
+                      Zero server uploads — text stays right inside your browser.
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Password-Protected PDF Inline Local Unlock Card */}
+              {pdfPasswordRequired && !pdfParsing && (
+                <form
+                  onSubmit={handleUnlockPdf}
+                  className="space-y-3 rounded-xl border border-amber-200/90 bg-amber-50/60 p-4 dark:border-amber-900/60 dark:bg-amber-950/30"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300">
+                      <KeyRound className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-50">
+                        This PDF is password-protected — unlock locally on this device
+                      </h3>
+                      <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                        Your password is used only inside your browser and never sent anywhere.
+                      </p>
+                    </div>
+                  </div>
+
+                  {pdfPasswordRequired === 'incorrect_password' && (
+                    <div className="flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span>Incorrect password. Please double-check and try again.</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="password"
+                      inputMode="text"
+                      autoFocus
+                      value={pdfPasswordInput}
+                      onChange={(e) => setPdfPasswordInput(e.target.value)}
+                      placeholder="Enter PDF password"
+                      aria-label="PDF password"
+                      className="min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-3 py-2 text-base text-slate-900 outline-none focus:border-teal-500 focus:ring-2 focus:ring-teal-500/15 sm:text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!pdfPasswordInput}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-teal-600 dark:hover:bg-teal-500"
+                    >
+                      <Lock className="h-3.5 w-3.5" />
+                      Unlock PDF
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Scanned-Image PDF Calm Amber Fallback */}
+              {pdfPreview && !pdfParsing && pdfPreview.isScannedImagePdf && (
+                <div className="space-y-3 rounded-xl border border-amber-200/90 bg-amber-50/70 p-4 dark:border-amber-900/60 dark:bg-amber-950/35">
+                  <div className="flex items-start gap-2.5">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <div className="space-y-1 text-xs">
+                      <p className="font-semibold text-amber-950 dark:text-amber-100">
+                        This PDF looks like a scanned image without selectable text
+                      </p>
+                      <p className="text-[11px] leading-relaxed text-amber-900/80 dark:text-amber-200/85">
+                        Download the digital PDF statement from your bank website, or highlight and copy your activity directly into our Copy &amp; Paste tab.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveTab('paste');
+                        setErrorMsg(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-amber-700 dark:bg-amber-500 dark:text-slate-950 dark:hover:bg-amber-400"
+                    >
+                      <ClipboardPaste className="h-3.5 w-3.5" />
+                      Switch to Copy &amp; Paste
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Rich Local PDF Preview */}
+              {pdfPreview && !pdfParsing && !pdfPreview.isScannedImagePdf && (
+                <div className="space-y-3">
+                  {/* PDF Metadata Pills + Detected Ending Balance Quick Apply */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200/80 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 dark:border-teal-800/70 dark:bg-teal-950/60 dark:text-teal-300">
+                      <FileText className="h-3 w-3" />
+                      {pdfPreview.pageCount} page
+                      {pdfPreview.pageCount === 1 ? '' : 's'} read locally
+                    </span>
+
+                    {pdfPreview.statementYear && (
+                      <span className="rounded-full border border-stone-200/90 bg-stone-100/80 px-2.5 py-1 text-[11px] font-medium tabular-nums text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                        Statement year {pdfPreview.statementYear}
+                      </span>
+                    )}
+
+                    {pdfPreview.detectedEndingBalance != null && (
+                      <button
+                        type="button"
+                        onClick={handleApplyDetectedEndingBalance}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold tabular-nums transition ${
+                          detectedEndingBalanceApplied
+                            ? 'border-teal-400 bg-teal-600 text-white dark:border-teal-500 dark:bg-teal-500 dark:text-slate-950'
+                            : 'border-teal-200 bg-white text-teal-800 hover:bg-teal-50 dark:border-teal-800 dark:bg-slate-900 dark:text-teal-300 dark:hover:bg-teal-950/60'
+                        }`}
+                      >
+                        <span>
+                          Ending balance detected:{' '}
+                          {formatCurrencyExact(
+                            pdfPreview.detectedEndingBalance,
+                            currency,
+                          )}
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.25 text-[10px] ${
+                            detectedEndingBalanceApplied
+                              ? 'bg-white/20 text-white dark:bg-slate-950/20 dark:text-slate-950'
+                              : 'bg-teal-100 text-teal-800 dark:bg-teal-900/70 dark:text-teal-200'
+                          }`}
+                        >
+                          {detectedEndingBalanceApplied ? 'Applied' : 'Use'}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Collapsible "Amounts look backwards?" sign controls for PDF */}
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => setShowPdfSignOptions((v) => !v)}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                    >
+                      <span>Amounts look backwards?</span>
+                      <ChevronDown
+                        className={`h-3.5 w-3.5 transition-transform ${
+                          showPdfSignOptions ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {showPdfSignOptions && (
+                      <div className="mt-2 flex flex-wrap items-center gap-4 rounded-xl border border-stone-200/80 bg-stone-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-300">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={pdfInvertSign}
+                            onChange={(e) => setPdfInvertSign(e.target.checked)}
+                            className="rounded border-stone-300 text-teal-600 focus:ring-teal-500"
+                          />
+                          <span>Flip +/− signs</span>
+                        </label>
+                        <label className="inline-flex cursor-pointer items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={pdfTreatUnsignedAsExpense}
+                            onChange={(e) =>
+                              setPdfTreatUnsignedAsExpense(e.target.checked)
+                            }
+                            className="rounded border-stone-300 text-teal-600 focus:ring-teal-500"
+                          />
+                          <span>Treat unsigned as expenses</span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Dedupe Summary Bar */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/90 bg-stone-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/70">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <CheckCircle2 className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                      <span className="font-semibold text-slate-900 dark:text-white">
+                        PDF Ready:
+                      </span>
+                      <span className="font-mono font-semibold tabular-nums text-teal-700 dark:text-teal-400">
+                        {pdfPreview.newCount} new
+                      </span>
+                      <span className="text-slate-400">·</span>
+                      <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                        {pdfPreview.duplicateCount} duplicate
+                        {pdfPreview.duplicateCount === 1 ? '' : 's'} skipped
+                      </span>
+                    </div>
+                    <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                      {pdfPreview.transactions.length} parsed item
+                      {pdfPreview.transactions.length === 1 ? '' : 's'}
+                    </span>
+                  </div>
+
+                  {pdfPreview.warnings.length > 0 && (
+                    <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-[11px] text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/35 dark:text-amber-300">
+                      {pdfPreview.warnings.slice(0, 3).map((w, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{w}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Full 5-Column Preview Table */}
+                  <div className="overflow-x-auto rounded-xl border border-stone-200/80 dark:border-slate-800">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-stone-200/80 bg-stone-50/80 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/70">
+                          <th className="py-2 pl-3 pr-2">Date</th>
+                          <th className="py-2 px-2">Cleaned Merchant</th>
+                          <th className="py-2 px-2">Category</th>
+                          <th className="py-2 px-2">Status</th>
+                          <th className="py-2 pl-2 pr-3 text-right">Amount</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-stone-100 bg-white dark:divide-slate-800/80 dark:bg-[#0f1623]">
+                        {pdfPreview.transactions.slice(0, 10).map((tx, idx) => {
+                          const isDup = existingFingerprints.has(tx.fingerprint);
+                          return (
+                            <tr
+                              key={`${tx.fingerprint}-${idx}`}
+                              className={isDup ? 'opacity-55' : ''}
+                            >
+                              <td className="py-2 pl-3 pr-2 font-mono text-[11px] tabular-nums text-slate-500">
+                                {formatShortDate(tx.date)}
+                              </td>
+                              <td className="py-2 px-2">
+                                <div className="font-medium text-slate-900 dark:text-slate-100">
+                                  {tx.merchant}
+                                </div>
+                                {tx.rawDescription &&
+                                  tx.rawDescription !== tx.merchant && (
+                                    <div className="max-w-[220px] truncate font-mono text-[10px] text-slate-400">
+                                      {tx.rawDescription}
+                                    </div>
+                                  )}
+                              </td>
+                              <td className="py-2 px-2">
+                                <span
+                                  className={`inline-block rounded-full border px-2 py-0.5 text-[10px] font-medium ${getCategoryTone(tx.category)}`}
+                                >
+                                  {tx.category}
+                                </span>
+                              </td>
+                              <td className="py-2 px-2">
+                                {isDup ? (
+                                  <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                    Duplicate
+                                  </span>
+                                ) : (
+                                  <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-semibold text-teal-700 dark:bg-teal-950/70 dark:text-teal-300">
+                                    New
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2 pl-2 pr-3 text-right font-mono font-semibold tabular-nums">
+                                <span
+                                  className={
+                                    tx.amount >= 0
+                                      ? 'text-teal-700 dark:text-teal-400'
+                                      : 'text-slate-900 dark:text-slate-100'
+                                  }
+                                >
+                                  {formatSignedCurrency(tx.amount, currency, {
+                                    decimals: 2,
+                                  })}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {pdfPreview.transactions.length === 0 && (
+                          <tr>
+                            <td
+                              colSpan={5}
+                              className="py-6 text-center text-xs text-slate-400"
+                            >
+                              No transactions were detected in this PDF. Try the Copy &amp; Paste tab or download a CSV export from your bank.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                    {pdfPreview.transactions.length > 10 && (
+                      <div className="border-t border-stone-100 bg-stone-50/60 px-3 py-1.5 text-center text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-400">
+                        Showing first 10 of {pdfPreview.transactions.length} parsed items
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Live Parsed CSV / OFX Preview & Interactive CSV Column Mapper */}
+              {filePreview && !pdfBuffer && (
                 <div className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-200/90 bg-stone-50/80 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/70">
                     <div className="flex items-center gap-2 text-xs">
@@ -635,8 +1113,7 @@ export function ImportModal({
                         {filePreview.format.toUpperCase()} Parsed:
                       </span>
                       <span className="font-mono font-semibold tabular-nums text-teal-700 dark:text-teal-400">
-                        {filePreview.newCount} new transaction
-                        {filePreview.newCount === 1 ? '' : 's'}
+                        {filePreview.newCount} new
                       </span>
                       <span className="text-slate-400">·</span>
                       <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
@@ -827,7 +1304,7 @@ export function ImportModal({
                             }
                             className="rounded border-stone-300 text-teal-600 focus:ring-teal-500"
                           />
-                          Invert sign (flip debits &amp; credits)
+                          Flip +/− signs
                         </label>
                       </div>
                     </div>
@@ -923,7 +1400,7 @@ export function ImportModal({
                   onChange={(e) => setRerunDetection(e.target.checked)}
                   className="rounded border-stone-300 text-teal-600 focus:ring-teal-500"
                 />
-                Re-run Recurring &amp; Price-Hike Detection
+                Find recurring bills &amp; price hikes
               </label>
 
               <div className="flex items-center gap-2">
@@ -934,7 +1411,7 @@ export function ImportModal({
                     onChange={(e) => setUpdateBalance(e.target.checked)}
                     className="rounded border-stone-300 text-teal-600 focus:ring-teal-500"
                   />
-                  Update starting balance
+                  Update checking balance
                 </label>
                 {updateBalance && (
                   <input
@@ -943,6 +1420,7 @@ export function ImportModal({
                     step="0.01"
                     value={balanceInput}
                     onChange={(e) => setBalanceInput(e.target.value)}
+                    aria-label="Updated checking balance"
                     className="w-28 rounded-lg border border-stone-200 bg-white px-2 py-1 text-right font-mono text-xs tabular-nums text-slate-900 outline-none focus:border-teal-500 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                   />
                 )}
@@ -962,14 +1440,14 @@ export function ImportModal({
           </button>
           <button
             type="button"
-            disabled={activeTransactions.length === 0 || isImporting}
+            disabled={activeTransactions.length === 0 || isImporting || pdfParsing}
             onClick={handleCommit}
             className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45 dark:bg-teal-600 dark:hover:bg-teal-500"
           >
             {isImporting
               ? 'Importing…'
               : activeTransactions.length > 0
-                ? `Import ${activeNewCount} Transaction${activeNewCount === 1 ? '' : 's'}`
+                ? `Import ${activeNewCount} Item${activeNewCount === 1 ? '' : 's'}`
                 : activeTab === 'paste'
                   ? 'Paste Activity to Import'
                   : 'Select a File to Import'}

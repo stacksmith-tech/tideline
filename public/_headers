@@ -19,3 +19,7 @@
 /sql-wasm.wasm
   Cache-Control: public, max-age=31536000, immutable
   Content-Type: application/wasm
+
+/pdf.worker.min.mjs
+  Cache-Control: public, max-age=31536000, immutable
+  Content-Type: application/javascript; charset=utf-8
