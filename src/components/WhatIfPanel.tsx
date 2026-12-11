@@ -199,14 +199,14 @@ export function WhatIfPanel({
         <div>
           <div className="flex items-center gap-2">
             <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-50">
-              What-If Studio
+              Test a Decision
             </h2>
             <span className="rounded-full bg-stone-100 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">
               {activeCount}/{items.length} on
             </span>
           </div>
           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-            Stack scenarios & slide amounts live
+            Try a purchase, bill change, or extra payoff live
           </p>
         </div>
 
@@ -294,6 +294,7 @@ export function WhatIfPanel({
                   )}
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="1"
                     step="1"
                     required
@@ -321,7 +322,7 @@ export function WhatIfPanel({
             {(type === 'recurring' || type === 'income_change') && (
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                  Cadence
+                  Frequency
                 </label>
                 <select
                   value={cadence}
@@ -345,6 +346,7 @@ export function WhatIfPanel({
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="50"
                     step="50"
                     value={debtBalanceStr}
@@ -358,6 +360,7 @@ export function WhatIfPanel({
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="0"
                     max="45"
                     step="0.1"
@@ -372,6 +375,7 @@ export function WhatIfPanel({
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     min="10"
                     step="5"
                     value={debtMinStr}
@@ -398,10 +402,10 @@ export function WhatIfPanel({
           <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-stone-200 py-10 px-4 text-center dark:border-slate-800">
             <Sparkles className="h-6 w-6 text-slate-300 dark:text-slate-600" />
             <p className="mt-2 text-xs font-medium text-slate-700 dark:text-slate-300">
-              No What-If scenarios yet
+              No test decisions yet
             </p>
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-              Test a big trip, rent change, extra debt payment, or freelance project.
+              Try out a trip, rent change, extra debt payment, or side gig before committing.
             </p>
             <button
               type="button"
@@ -409,7 +413,7 @@ export function WhatIfPanel({
               className="mt-3 inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-stone-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
             >
               <Plus className="h-3.5 w-3.5" />
-              Create first scenario
+              Test your first decision
             </button>
           </div>
         ) : (

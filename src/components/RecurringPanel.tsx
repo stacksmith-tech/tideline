@@ -258,7 +258,7 @@ export function RecurringPanel({
             className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-500"
           >
             {adding ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
-            {adding ? 'Cancel' : 'Add Recurring Rule'}
+            {adding ? 'Cancel' : 'Add Bill or Income'}
           </button>
         </div>
       </div>
@@ -307,6 +307,7 @@ export function RecurringPanel({
               </button>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 min="0.01"
                 required
@@ -319,7 +320,7 @@ export function RecurringPanel({
 
           <div>
             <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              Cadence
+              Frequency
             </label>
             <select
               value={newCadence}
@@ -352,7 +353,7 @@ export function RecurringPanel({
               type="submit"
               className="w-full rounded-lg bg-teal-600 py-1.5 text-xs font-semibold text-white transition hover:bg-teal-700"
             >
-              Save Rule
+              Save
             </button>
           </div>
         </form>
@@ -365,7 +366,7 @@ export function RecurringPanel({
             <tr className="border-b border-stone-200/80 bg-stone-50/80 text-[11px] font-medium text-slate-500 dark:border-slate-800 dark:bg-slate-900/70 dark:text-slate-400">
               <th className="py-2.5 pl-4 pr-2 w-12">Active</th>
               <th className="py-2.5 px-3">Merchant & Category</th>
-              <th className="py-2.5 px-3">Cadence</th>
+              <th className="py-2.5 px-3">Frequency</th>
               <th className="py-2.5 px-3">Confidence</th>
               <th className="py-2.5 px-3">Next Due</th>
               <th className="py-2.5 px-3 text-right">Amount</th>
@@ -379,7 +380,7 @@ export function RecurringPanel({
                   colSpan={7}
                   className="py-10 text-center text-xs text-slate-500 dark:text-slate-400"
                 >
-                  No recurring rules in this view. Add one above or import a bank statement to auto-detect bills & income.
+                  No recurring bills or income in this view. Add one above or paste a bank statement to auto-detect them.
                 </td>
               </tr>
             ) : (
@@ -506,6 +507,7 @@ export function RecurringPanel({
                       {isEditing ? (
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.01"
                           value={editAmount}
                           onChange={(e) => setEditAmount(e.target.value)}

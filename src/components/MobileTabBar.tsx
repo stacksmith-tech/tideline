@@ -1,13 +1,12 @@
 import {
   Activity,
   ClipboardPaste,
-  KeyRound,
   Landmark,
   Plus,
+  Receipt,
   RefreshCw,
   SlidersHorizontal,
   Sparkles,
-  Wand2,
   X,
 } from 'lucide-react';
 
@@ -20,12 +19,11 @@ interface MobileTabBarProps {
   quickAddOpen: boolean;
   onSelectTab: (tab: MobilePrimaryTab) => void;
   onToggleQuickAdd: (open: boolean) => void;
+  onQuickLogSpend: () => void;
   onQuickReconcile: () => void;
   onQuickImport: () => void;
-  onQuickSetup: () => void;
   onQuickAddWhatIf: () => void;
   onOpenAccounts: () => void;
-  onOpenBackup: () => void;
 }
 
 export function MobileTabBar({
@@ -35,12 +33,11 @@ export function MobileTabBar({
   quickAddOpen,
   onSelectTab,
   onToggleQuickAdd,
+  onQuickLogSpend,
   onQuickReconcile,
   onQuickImport,
-  onQuickSetup,
   onQuickAddWhatIf,
   onOpenAccounts,
-  onOpenBackup,
 }: MobileTabBarProps) {
   return (
     <>
@@ -65,7 +62,7 @@ export function MobileTabBar({
                   Quick Actions
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  100% local · Instant updates
+                  Private on this device · Instant updates
                 </p>
               </div>
               <button
@@ -78,7 +75,32 @@ export function MobileTabBar({
               </button>
             </div>
 
-            {/* 4 Big Thumb-Friendly Action Tiles */}
+            {/* #1 Hero Tile: 1-Tap Log a Spend */}
+            <button
+              type="button"
+              onClick={() => {
+                onToggleQuickAdd(false);
+                onQuickLogSpend();
+              }}
+              className="mb-2.5 flex w-full items-center justify-between gap-3 rounded-2xl border border-teal-200/90 bg-teal-50/75 p-4 text-left transition active:scale-[0.98] dark:border-teal-800/70 dark:bg-teal-950/45"
+            >
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-teal-600 text-white shadow-xs dark:bg-teal-500">
+                  <Receipt className="h-5 w-5" />
+                </div>
+                <div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Log a Spend
+                  </div>
+                  <div className="text-[11px] text-teal-800/80 dark:text-teal-300/80">
+                    2-second quick entry · Updates Safe to Spend live
+                  </div>
+                </div>
+              </div>
+              <Plus className="h-4 w-4 shrink-0 text-teal-700 dark:text-teal-300" />
+            </button>
+
+            {/* 3 Secondary Thumb-Friendly Tiles (deduplicated from More menu) */}
             <div className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
@@ -93,7 +115,7 @@ export function MobileTabBar({
                 </div>
                 <div>
                   <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Check-In Balance
+                    Balance Check-In
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                     5-second sync
@@ -117,28 +139,7 @@ export function MobileTabBar({
                     Paste / Import
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    Bank page or CSV
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onToggleQuickAdd(false);
-                  onQuickSetup();
-                }}
-                className="flex flex-col items-start gap-2 rounded-2xl border border-stone-200/90 bg-stone-50/80 p-3.5 text-left active:scale-[0.98] dark:border-slate-800 dark:bg-[#131c2e]"
-              >
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100/90 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-                  <Wand2 className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                    60s Quick Setup
-                  </div>
-                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    Guided wizard
+                    Bank activity or file
                   </div>
                 </div>
               </button>
@@ -156,38 +157,33 @@ export function MobileTabBar({
                 </div>
                 <div>
                   <div className="text-xs font-semibold text-slate-900 dark:text-white">
-                    Add What-If
+                    Test a Decision
                   </div>
                   <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                    Test a scenario
+                    Try a trip or change
                   </div>
                 </div>
               </button>
-            </div>
 
-            {/* Secondary Quick Links: Accounts & Backup */}
-            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-stone-100 pt-3 dark:border-slate-800">
               <button
                 type="button"
                 onClick={() => {
                   onToggleQuickAdd(false);
                   onOpenAccounts();
                 }}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-stone-200/90 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
+                className="flex flex-col items-start gap-2 rounded-2xl border border-stone-200/90 bg-stone-50/80 p-3.5 text-left active:scale-[0.98] dark:border-slate-800 dark:bg-[#131c2e]"
               >
-                <Landmark className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                Accounts
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onToggleQuickAdd(false);
-                  onOpenBackup();
-                }}
-                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl border border-stone-200/90 bg-white text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
-              >
-                <KeyRound className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-                Encrypted Backup
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100/90 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                  <Landmark className="h-4 w-4" />
+                </div>
+                <div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-white">
+                    Accounts
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    Checking, savings, cards
+                  </div>
+                </div>
               </button>
             </div>
           </div>
@@ -241,7 +237,7 @@ export function MobileTabBar({
                 </span>
               )}
             </div>
-            <span className="text-[10px] font-semibold">What-Ifs</span>
+            <span className="text-[10px] font-semibold">Decisions</span>
           </button>
 
           <button

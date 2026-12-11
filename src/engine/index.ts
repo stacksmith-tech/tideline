@@ -14,7 +14,11 @@
  * - 42-cell Monthly Calendar grid builder
  */
 
-import type { EngineModuleContract } from '../types/contracts';
+import type {
+  CalendarIcsOptions,
+  EngineModuleContract,
+  WeekAheadSummary,
+} from '../types/contracts';
 import { detectRecurringAndHikes } from './recurring';
 import { computeDebtPayoff } from './debt';
 import { runProjection, shiftRuleDate } from './projection';
@@ -22,8 +26,10 @@ import { estimateWeeklyVariableSpend } from './variableSpend';
 import { checkAffordability } from './affordability';
 import { runPlanProjection } from './plans';
 import { generateCalendarIcs } from './calendar';
-import { computeFinancialInsights } from './insights';
+import { computeFinancialInsights, summarizeWeekAhead } from './insights';
 import { buildMonthlyCalendarGrid } from './calendarView';
+
+export type { CalendarIcsOptions, WeekAheadSummary };
 
 export {
   detectRecurringAndHikes,
@@ -35,6 +41,7 @@ export {
   runPlanProjection,
   generateCalendarIcs,
   computeFinancialInsights,
+  summarizeWeekAhead,
   buildMonthlyCalendarGrid,
 };
 
@@ -50,4 +57,5 @@ export const _engineContractCheck: EngineModuleContract = {
   generateCalendarIcs,
   computeFinancialInsights,
   buildMonthlyCalendarGrid,
+  summarizeWeekAhead,
 };

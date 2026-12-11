@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
+  BookmarkPlus,
   Calendar,
   CalendarDays,
   CalendarPlus,
@@ -44,6 +45,7 @@ interface TimelineChartProps {
   simulation: SimulationResult;
   recurringRules: readonly RecurringRule[];
   comparedPlans?: readonly PlanComparisonResult[];
+  hasActiveDecisions?: boolean;
   weeklyVariableSpend: number;
   variableSpendEstimate?: VariableSpendEstimate;
   currency: string;
@@ -56,6 +58,7 @@ interface TimelineChartProps {
   onUpdateWeeklySpend: (weeklySpend: number) => void;
   onExportCalendar: () => void;
   onOpenShareCard: () => void;
+  onRequestSavePlan?: () => void;
   onShiftRule: (ruleId: string, deltaDays: number) => void;
   onResetRuleShift: (ruleId: string) => void;
   onShiftWhatIf: (whatIfId: string, deltaDays: number) => void;
@@ -95,6 +98,7 @@ export function TimelineChart({
   simulation,
   recurringRules,
   comparedPlans = [],
+  hasActiveDecisions = false,
   weeklyVariableSpend,
   variableSpendEstimate,
   currency,
@@ -107,6 +111,7 @@ export function TimelineChart({
   onUpdateWeeklySpend,
   onExportCalendar,
   onOpenShareCard,
+  onRequestSavePlan,
   onShiftRule,
   onResetRuleShift,
   onShiftWhatIf,
@@ -463,16 +468,23 @@ export function TimelineChart({
   return (
     <div className="flex flex-col rounded-2xl border border-stone-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] dark:border-slate-800/90 dark:bg-[#0f1623]">
       {/* Chart Header, View Mode Toggle, Legend & Actions */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-100 px-4 py-3.5 sm:px-5 dark:border-slate-800/80">
+      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-100 px-4 py-3 sm:px-5 sm:py-3.5 dark:border-slate-800/80">
         <div className="flex flex-wrap items-center gap-3">
           <div>
             <h2 className="text-sm font-semibold tracking-tight text-slate-900 dark:text-slate-50">
               Cash-Flow Forecast
             </h2>
             <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-              {viewMode === 'curve'
-                ? 'Hover to scrub · Tap a day to pin · Drag bill markers to reschedule'
-                : 'Tap any calendar day below to inspect events and reschedule bills'}
+              {viewMode === 'curve' ? (
+                <>
+                  <span className="sm:hidden">Slide finger on chart to check any day</span>
+                  <span className="hidden sm:inline">
+                    Hover to scrub · Click a day to pin · Drag bill markers to reschedule
+                  </span>
+                </>
+              ) : (
+                'Tap any calendar day to inspect events and move bills'
+              )}
             </p>
           </div>
 
@@ -516,18 +528,20 @@ export function TimelineChart({
         <div className="flex flex-wrap items-center gap-2">
           {/* Crisp Legend (Curve mode) */}
           {viewMode === 'curve' && (
-            <div className="mr-1 flex flex-wrap items-center gap-2.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+            <div className="mr-1 hidden flex-wrap items-center gap-2.5 text-[11px] font-medium text-slate-600 sm:flex dark:text-slate-300">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-0.5 w-3.5 rounded-full bg-teal-600 dark:bg-teal-400" />
-                Simulated
+                {hasActiveDecisions ? 'With Changes' : 'Balance'}
               </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="w-3.5 border-t-[1.5px] border-dashed border-slate-400" />
-                Baseline
-              </span>
+              {hasActiveDecisions && (
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-3.5 border-t-[1.5px] border-dashed border-slate-400" />
+                  Current Plan
+                </span>
+              )}
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3.5 border-t-[1.5px] border-dashed border-amber-500" />
-                Buffer
+                Comfort Floor
               </span>
               {comparedPlans.map(({ plan }) => (
                 <span key={plan.id} className="inline-flex items-center gap-1.5">
@@ -541,36 +555,49 @@ export function TimelineChart({
             </div>
           )}
 
-          {/* Share Forecast Card PNG */}
+          {/* Save Plan trigger (when PlanCompareBar is collapsed/empty) */}
+          {onRequestSavePlan && (
+            <button
+              type="button"
+              onClick={onRequestSavePlan}
+              className="hidden items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-violet-300 hover:bg-violet-50/70 hover:text-violet-800 md:inline-flex dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-violet-700"
+              title="Save current plan to compare side by side"
+            >
+              <BookmarkPlus className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
+              <span>Save Plan</span>
+            </button>
+          )}
+
+          {/* Share Forecast Card PNG (desktop header; lives in More sheet on mobile to avoid duplication) */}
           <button
             type="button"
             onClick={onOpenShareCard}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/60 dark:hover:text-teal-300"
+            className="hidden items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800 md:inline-flex dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/60 dark:hover:text-teal-300"
             title="Create privacy-safe PNG forecast share card"
           >
             <Share2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
             <span>Share Card</span>
           </button>
 
-          {/* 1-Click .ics Calendar Export */}
+          {/* 1-Click Calendar Reminders Export (desktop header; lives in More sheet on mobile) */}
           <button
             type="button"
             onClick={onExportCalendar}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200/90 bg-stone-50/80 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/60 dark:hover:text-teal-300"
-            title="Download upcoming bills & cash-crunch reminders (.ics)"
+            className="hidden items-center gap-1.5 rounded-lg border border-stone-200/90 bg-stone-50/80 px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50/70 hover:text-teal-800 md:inline-flex dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/60 dark:hover:text-teal-300"
+            title="Download upcoming bills & weekly check-in reminders (.ics)"
           >
             <CalendarPlus className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-            <span>Calendar .ics</span>
+            <span>Add Bills to Calendar</span>
           </button>
         </div>
       </div>
 
-      {/* Weekly Living Spend Compact Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-100/90 bg-stone-50/50 px-4 py-2.5 sm:px-5 dark:border-slate-800/80 dark:bg-slate-900/35">
+      {/* Weekly Everyday Spend Compact Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100/90 bg-stone-50/50 px-4 py-2.5 sm:px-5 dark:border-slate-800/80 dark:bg-slate-900/35">
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
             <Coffee className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
-            Weekly Living Spend
+            Weekly Everyday Spend
           </span>
           <span className="rounded-md bg-white px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-slate-900 ring-1 ring-stone-200/80 dark:bg-slate-800 dark:text-white dark:ring-slate-700">
             {formatCurrency(weeklyVariableSpend, currency, { decimals: 0 })}/wk
@@ -635,6 +662,31 @@ export function TimelineChart({
                   ]?.date ?? dragEvent.originDate,
                 )})`}
           </span>
+        </div>
+      )}
+
+      {/* Mobile-Only Docked Scrub Readout Bar (keeps active balance clear above finger) */}
+      {viewMode === 'curve' && activePoint && !isDraggingBuffer && !dragEvent && (
+        <div className="flex items-center justify-between gap-2 border-b border-stone-100 bg-teal-50/55 px-4 py-2 text-xs sm:hidden dark:border-slate-800 dark:bg-teal-950/30">
+          <span className="font-semibold text-slate-800 dark:text-slate-100">
+            {formatShortDate(activePoint.date)}
+          </span>
+          <div className="flex items-center gap-2 font-mono tabular-nums">
+            <strong className="font-bold text-slate-900 dark:text-white">
+              {formatCurrencyExact(activePoint.scenarioBalance, currency)}
+            </strong>
+            {hasActiveDecisions && Math.abs(activePoint.delta) >= 0.01 && (
+              <span
+                className={
+                  activePoint.delta > 0
+                    ? 'text-teal-700 dark:text-teal-400'
+                    : 'text-rose-600 dark:text-rose-400'
+                }
+              >
+                ({formatSignedCurrency(activePoint.delta, currency, { decimals: 0 })})
+              </span>
+            )}
+          </div>
         </div>
       )}
 
@@ -825,8 +877,8 @@ export function TimelineChart({
             <path d={areaPath} fill="url(#tideline-area-fill)" pointerEvents="none" />
           )}
 
-          {/* Baseline Dashed Curve */}
-          {baselinePath && (
+          {/* Baseline Dashed Curve (only shown when >= 1 test decision is active) */}
+          {hasActiveDecisions && baselinePath && (
             <path
               d={baselinePath}
               fill="none"
@@ -901,7 +953,7 @@ export function TimelineChart({
                   stroke={strokeCrunch}
                   strokeWidth={isDraggingBuffer ? 2 : 1.25}
                 />
-                <text
+                  <text
                   x={padLeft + plotWidth - 51}
                   y={
                     Math.max(PAD_TOP - 4, Math.min(PAD_TOP + plotHeight - 16, bufferY - 11)) +
@@ -913,7 +965,7 @@ export function TimelineChart({
                   fontWeight={600}
                   className="tabular-nums"
                 >
-                  ↕ Buffer {formatCompactCurrency(summary.safetyBuffer, currency)}
+                  ↕ Floor {formatCompactCurrency(summary.safetyBuffer, currency)}
                 </text>
               </g>
             </g>
@@ -1037,14 +1089,16 @@ export function TimelineChart({
                 strokeWidth={1}
               />
               {/* Baseline Dot */}
-              <circle
-                cx={xForIndex(activeCrosshairIndex)}
-                cy={yForValue(activePoint.baselineBalance)}
-                r={4}
-                fill={baselineColor}
-                stroke={isDark ? '#0f1623' : '#ffffff'}
-                strokeWidth={1.5}
-              />
+              {hasActiveDecisions && (
+                <circle
+                  cx={xForIndex(activeCrosshairIndex)}
+                  cy={yForValue(activePoint.baselineBalance)}
+                  r={4}
+                  fill={baselineColor}
+                  stroke={isDark ? '#0f1623' : '#ffffff'}
+                  strokeWidth={1.5}
+                />
+              )}
               {/* Compared Plan Dots */}
               {comparedPaths.map(({ plan, points: cpPts }) => {
                 const cpPt = cpPts[activeCrosshairIndex];
@@ -1093,11 +1147,11 @@ export function TimelineChart({
           )}
         </svg>
 
-        {/* Floating Hover Inspector HUD */}
+        {/* Floating Hover Inspector HUD (desktop/tablet; mobile uses docked strip above chart) */}
         {hoverIndex !== null && activePoint && !isDraggingBuffer && !dragEvent && (
           <div
             style={{ left: `${hudLeftPx}px`, top: '16px', width: `${hudWidth}px` }}
-            className="pointer-events-none absolute z-20 rounded-xl border border-stone-200/90 bg-white/95 p-3 shadow-lg backdrop-blur-md dark:border-slate-700/80 dark:bg-[#131c2e]/95"
+            className="pointer-events-none absolute z-20 hidden rounded-xl border border-stone-200/90 bg-white/95 p-3 shadow-lg backdrop-blur-md sm:block dark:border-slate-700/80 dark:bg-[#131c2e]/95"
           >
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -1109,24 +1163,28 @@ export function TimelineChart({
                 </span>
               ) : activePoint.isCrunch ? (
                 <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                  Crunch
+                  Tight Day
                 </span>
               ) : null}
             </div>
 
             <div className="mt-2 space-y-1 text-xs">
               <div className="flex items-center justify-between">
-                <span className="text-slate-500 dark:text-slate-400">Simulated</span>
+                <span className="text-slate-500 dark:text-slate-400">
+                  {hasActiveDecisions ? 'With Changes' : 'Balance'}
+                </span>
                 <span className="font-mono font-semibold tabular-nums text-slate-900 dark:text-white">
                   {formatCurrencyExact(activePoint.scenarioBalance, currency)}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-slate-500 dark:text-slate-400">Baseline</span>
-                <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                  {formatCurrencyExact(activePoint.baselineBalance, currency)}
-                </span>
-              </div>
+              {hasActiveDecisions && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500 dark:text-slate-400">Current Plan</span>
+                  <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                    {formatCurrencyExact(activePoint.baselineBalance, currency)}
+                  </span>
+                </div>
+              )}
               {comparedPaths.map(({ plan, points: cpPts }) => {
                 const pt = cpPts[hoverIndex];
                 if (!pt) return null;
@@ -1148,9 +1206,9 @@ export function TimelineChart({
                   </div>
                 );
               })}
-              {Math.abs(activePoint.delta) >= 0.01 && (
+              {hasActiveDecisions && Math.abs(activePoint.delta) >= 0.01 && (
                 <div className="flex items-center justify-between border-t border-stone-100 pt-1 dark:border-slate-800">
-                  <span className="text-slate-500 dark:text-slate-400">What-If Delta</span>
+                  <span className="text-slate-500 dark:text-slate-400">Change</span>
                   <span
                     className={`font-mono font-semibold tabular-nums ${
                       activePoint.delta > 0
@@ -1239,7 +1297,7 @@ export function TimelineChart({
               ) : breakdownPoint.isCrunch ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300">
                   <AlertTriangle className="h-3 w-3" />
-                  Below Safety Buffer
+                  Below Comfort Floor
                 </span>
               ) : null}
             </div>
@@ -1331,7 +1389,7 @@ export function TimelineChart({
                       {ev.isWhatIf ? (
                         <span className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-1.5 py-0.5 text-[10px] font-medium text-violet-700 dark:border-violet-800/70 dark:bg-violet-950/60 dark:text-violet-300">
                           <Sparkles className="h-2.5 w-2.5" />
-                          What-If
+                          Decision
                         </span>
                       ) : ev.category ? (
                         <span
@@ -1359,14 +1417,14 @@ export function TimelineChart({
                       </span>
 
                       {ev.draggable && (
-                        <div className="flex items-center gap-0.5 rounded-lg border border-stone-200/80 bg-stone-50 p-0.5 dark:border-slate-700/80 dark:bg-slate-800/70">
+                        <div className="flex items-center gap-0.5 rounded-xl border border-stone-200/80 bg-stone-50 p-0.5 dark:border-slate-700/80 dark:bg-slate-800/70">
                           {([-3, -1, 1, 3] as const).map((delta) => (
                             <button
                               key={delta}
                               type="button"
                               onClick={() => nudge(delta)}
-                              className="rounded px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-slate-600 transition hover:bg-white hover:text-teal-700 hover:shadow-2xs dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-teal-300"
-                              title={`Shift ${ev.title} by ${delta > 0 ? `+${delta}` : delta} day${Math.abs(delta) === 1 ? '' : 's'}`}
+                              className="inline-flex min-h-[40px] min-w-[36px] items-center justify-center rounded-lg px-2 text-[11px] font-semibold tabular-nums text-slate-600 transition hover:bg-white hover:text-teal-700 hover:shadow-2xs sm:min-h-[28px] sm:min-w-[30px] sm:px-1.5 sm:text-[10px] dark:text-slate-300 dark:hover:bg-slate-700 dark:hover:text-teal-300"
+                              title={`Move ${ev.title} ${delta < 0 ? `${Math.abs(delta)}d earlier` : `${delta}d later`}`}
                             >
                               {delta > 0 ? `+${delta}d` : `${delta}d`}
                             </button>
@@ -1375,10 +1433,10 @@ export function TimelineChart({
                             <button
                               type="button"
                               onClick={() => onResetRuleShift(ev.sourceId)}
-                              className="ml-0.5 rounded p-1 text-slate-400 transition hover:bg-white hover:text-slate-800 dark:hover:bg-slate-700 dark:hover:text-white"
+                              className="ml-0.5 inline-flex min-h-[40px] min-w-[36px] items-center justify-center rounded-lg text-slate-400 transition hover:bg-white hover:text-slate-800 sm:min-h-[28px] sm:min-w-[28px] dark:hover:bg-slate-700 dark:hover:text-white"
                               title="Reset date shift"
                             >
-                              <RotateCcw className="h-3 w-3" />
+                              <RotateCcw className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
                             </button>
                           )}
                         </div>

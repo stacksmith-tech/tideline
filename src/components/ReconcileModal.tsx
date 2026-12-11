@@ -14,6 +14,7 @@ import {
   formatSignedCurrency,
   todayIso,
 } from '../state/format';
+import type { ReconcileOptions } from '../state/useTideLine';
 
 interface ReconcileModalProps {
   open: boolean;
@@ -21,7 +22,11 @@ interface ReconcileModalProps {
   expectedBalance: number;
   currency: string;
   lastReconciledAt?: string;
-  onReconcile: (actualBalance: number, expectedBalance: number) => void;
+  onReconcile: (
+    actualBalance: number,
+    expectedBalance: number,
+    options?: ReconcileOptions,
+  ) => void;
 }
 
 export function ReconcileModal({
@@ -33,11 +38,15 @@ export function ReconcileModal({
   onReconcile,
 }: ReconcileModalProps) {
   const [actualStr, setActualStr] = useState('');
+  const [bumpWeekly, setBumpWeekly] = useState(false);
+  const [logAsSpend, setLogAsSpend] = useState(false);
   const today = todayIso();
 
   useEffect(() => {
     if (open) {
       setActualStr(expectedBalance.toFixed(2));
+      setBumpWeekly(false);
+      setLogAsSpend(false);
     }
   }, [open, expectedBalance]);
 
@@ -59,11 +68,18 @@ export function ReconcileModal({
     : 0;
   const isAhead = variance > 0.005;
   const isBehind = variance < -0.005;
+  const suggestedWeeklyBump =
+    variance < -5
+      ? Math.max(5, Math.min(150, Math.round(Math.abs(variance) / 4 / 5) * 5))
+      : 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!valid) return;
-    onReconcile(parsedActual, expectedBalance);
+    onReconcile(parsedActual, expectedBalance, {
+      bumpWeeklySpend: bumpWeekly && suggestedWeeklyBump > 0 ? suggestedWeeklyBump : 0,
+      logDifferenceAsSpend: logAsSpend && isBehind,
+    });
     onClose();
   };
 
@@ -89,10 +105,10 @@ export function ReconcileModal({
                 id="reconcile-modal-title"
                 className="text-sm font-semibold text-slate-900 dark:text-slate-50"
               >
-                5-Second Balance Check-In
+                Balance Check-In
               </h2>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                Anchor your forecast to reality · {formatFullDate(today)}
+                Keep your plan accurate · {formatFullDate(today)}
               </p>
             </div>
           </div>
@@ -106,12 +122,15 @@ export function ReconcileModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4 px-5 pt-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:p-5"
+        >
           {/* Expected Balance Reference */}
           <div className="flex items-center justify-between rounded-xl border border-stone-200/80 bg-stone-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-900/60">
             <div>
               <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                Expected balance today
+                Expected checking balance today
               </div>
               {lastReconciledAt && (
                 <div className="mt-0.5 text-[10px] text-slate-400 dark:text-slate-500">
@@ -140,6 +159,7 @@ export function ReconcileModal({
               <input
                 id="reconcile-actual-input"
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 autoFocus
                 required
@@ -171,12 +191,42 @@ export function ReconcileModal({
                 )}
                 <span>
                   {isAhead
-                    ? `${formatSignedCurrency(variance, currency, { decimals: 2 })} ahead of forecast`
+                    ? `${formatSignedCurrency(variance, currency, { decimals: 2 })} ahead of plan`
                     : isBehind
-                      ? `${formatSignedCurrency(variance, currency, { decimals: 2 })} behind forecast`
-                      : 'Spot on — matches forecast ($0 variance)'}
+                      ? `${formatSignedCurrency(variance, currency, { decimals: 2 })} behind plan`
+                      : 'Right on track with your plan!'}
                 </span>
               </span>
+            </div>
+          )}
+
+          {/* Self-Calibrating Variance Options when behind */}
+          {valid && isBehind && (
+            <div className="space-y-2 rounded-xl border border-amber-200/70 bg-amber-50/45 p-3 text-xs dark:border-amber-900/50 dark:bg-amber-950/20">
+              {suggestedWeeklyBump > 0 && (
+                <label className="flex cursor-pointer items-center gap-2 font-medium text-slate-800 dark:text-slate-100">
+                  <input
+                    type="checkbox"
+                    checked={bumpWeekly}
+                    onChange={(e) => setBumpWeekly(e.target.checked)}
+                    className="rounded border-stone-300 text-teal-600 focus:ring-teal-500"
+                  />
+                  <span>
+                    Also bump weekly everyday spend (+${suggestedWeeklyBump}/wk)
+                  </span>
+                </label>
+              )}
+              <label className="flex cursor-pointer items-center gap-2 text-slate-600 dark:text-slate-300">
+                <input
+                  type="checkbox"
+                  checked={logAsSpend}
+                  onChange={(e) => setLogAsSpend(e.target.checked)}
+                  className="rounded border-stone-300 text-teal-600 focus:ring-teal-500"
+                />
+                <span>
+                  Log {formatCurrencyExact(Math.abs(variance), currency)} difference as a spend
+                </span>
+              </label>
             </div>
           )}
 

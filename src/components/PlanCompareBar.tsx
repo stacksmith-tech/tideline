@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
   GitCompareArrows,
@@ -20,6 +20,7 @@ interface PlanCompareBarProps {
   comparedPlans: readonly PlanComparisonResult[];
   currentSimulation: SimulationResult;
   currency: string;
+  openComposerSignal?: number;
   onToggleCompare: (planId: string) => void;
   onSavePlan: (name: string, color: string) => void;
   onApplyPlan: (planId: string) => void;
@@ -34,6 +35,7 @@ export function PlanCompareBar({
   comparedPlans,
   currentSimulation,
   currency,
+  openComposerSignal = 0,
   onToggleCompare,
   onSavePlan,
   onApplyPlan,
@@ -42,6 +44,12 @@ export function PlanCompareBar({
   const [composerOpen, setComposerOpen] = useState(false);
   const [planName, setPlanName] = useState('');
   const [planColor, setPlanColor] = useState(PLAN_COLORS[0]);
+
+  useEffect(() => {
+    if (openComposerSignal > 0) {
+      setComposerOpen(true);
+    }
+  }, [openComposerSignal]);
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,7 +70,7 @@ export function PlanCompareBar({
 
           {savedPlans.length === 0 ? (
             <span className="text-[11px] text-slate-400 dark:text-slate-500">
-              Save your current What-If mix to compare Plan A vs. Plan B on the chart.
+              Save your current decision mix to compare Plan A vs. Plan B on the chart.
             </span>
           ) : (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -102,7 +110,7 @@ export function PlanCompareBar({
                         type="button"
                         onClick={() => onApplyPlan(plan.id)}
                         className="p-1 text-slate-400 transition hover:text-teal-600 dark:hover:text-teal-400"
-                        title={`Apply "${plan.name}" as active What-Ifs`}
+                        title={`Apply "${plan.name}" as active decisions`}
                         aria-label={`Apply ${plan.name}`}
                       >
                         <Play className="h-3 w-3" />
@@ -182,8 +190,8 @@ export function PlanCompareBar({
               <tr className="border-b border-stone-200/70 text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:text-slate-400">
                 <th className="py-2 pl-3 pr-2">Plan</th>
                 <th className="py-2 px-2 text-right">Safe Today</th>
-                <th className="py-2 px-2 text-right">Projected Low</th>
-                <th className="py-2 px-2 text-right">Crunch Days</th>
+                <th className="py-2 px-2 text-right">Lowest Point</th>
+                <th className="py-2 px-2 text-right">Tight Days</th>
                 <th className="py-2 pl-2 pr-3 text-right">End Balance</th>
               </tr>
             </thead>
@@ -193,7 +201,7 @@ export function PlanCompareBar({
                 <td className="py-2 pl-3 pr-2 font-semibold text-slate-900 dark:text-white">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="h-2.5 w-2.5 rounded-full bg-teal-600 dark:bg-teal-400" />
-                    Current Active
+                    Current Plan
                   </span>
                 </td>
                 <td className="py-2 px-2 text-right font-mono font-semibold tabular-nums text-teal-700 dark:text-teal-400">

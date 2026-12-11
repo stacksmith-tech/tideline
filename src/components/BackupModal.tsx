@@ -233,7 +233,7 @@ export function BackupModal({
               <div className="flex items-start gap-2.5 rounded-xl border border-teal-200/70 bg-teal-50/55 p-3 text-[11px] leading-relaxed text-teal-900 dark:border-teal-900/60 dark:bg-teal-950/30 dark:text-teal-200">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
                 <span>
-                  Exports your entire SQLite ledger, recurring rules, and What-If scenarios into a
+                  Exports your saved bills, transactions, and decision scenarios into a
                   single encrypted <code className="font-mono">.tideline.enc</code> file. Keep your
                   passphrase safe — it cannot be recovered.
                 </span>
@@ -313,7 +313,7 @@ export function BackupModal({
                   {restoreFileName ?? 'Drop .tideline.enc file or click to select'}
                 </p>
                 <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                  Replaces current local SQLite data after decrypting locally.
+                  Replaces current data on this device after decrypting locally.
                 </p>
               </div>
 

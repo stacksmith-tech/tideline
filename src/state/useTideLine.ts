@@ -8,6 +8,7 @@ import {
   runProjection,
   shiftRuleDate,
 } from '../engine';
+import { computeTransactionFingerprint } from '../ingest';
 import { createTideLineStore } from '../storage';
 import type {
   AddTransactionsResult,
@@ -50,6 +51,20 @@ export interface QuickSetupPayload {
   safetyBuffer: number;
   weeklyVariableSpend?: number;
   recurringRules: RecurringRule[];
+  mode?: 'create' | 'update';
+}
+
+export interface ManualTransactionInput {
+  amount: number;
+  isIncome: boolean;
+  merchant: string;
+  category: string;
+  date?: string;
+}
+
+export interface ReconcileOptions {
+  bumpWeeklySpend?: number;
+  logDifferenceAsSpend?: boolean;
 }
 
 interface UndoSnapshot {
@@ -426,7 +441,7 @@ export function useTideLine() {
     void storeRef.current?.replaceAllData(nextState).catch((err) => {
       console.error('Failed to persist undo state:', err);
     });
-    addToast('Undid last change', 'Press Ctrl+Shift+Z or Redo to restore.', 'info');
+    addToast('Undid last change', 'Tap Redo anytime to bring it back.', 'info');
   }, [undoStack, addToast]);
 
   const redo = useCallback(() => {
@@ -528,33 +543,78 @@ export function useTideLine() {
     addToast,
   ]);
 
+  const quickStartWithBalance = useCallback(
+    async (startingBalance: number) => {
+      recordUndoPoint();
+      const roundedStart = Math.round(startingBalance * 100) / 100;
+      const nextState: FullAppState = {
+        ...stateRef.current,
+        settings: {
+          ...stateRef.current.settings,
+          startingBalance: roundedStart,
+          balanceAsOfDate: todayIso(),
+          activePersona: null,
+        },
+        accounts: ensureSyncedAccounts(stateRef.current.accounts, roundedStart),
+      };
+      setState(nextState);
+      try {
+        await storeRef.current?.replaceAllData(nextState);
+      } catch (err) {
+        console.error('Failed to persist quick balance start:', err);
+      }
+      addToast(
+        'Balance saved!',
+        'Add your paycheck or bills anytime to see your full 3-month curve.',
+        'success',
+      );
+    },
+    [recordUndoPoint, addToast],
+  );
+
   const applyQuickSetup = useCallback(
     async (payload: QuickSetupPayload) => {
       recordUndoPoint();
       const roundedStart = Math.round(payload.startingBalance * 100) / 100;
+      const current = stateRef.current;
+      const shouldPreserveExisting =
+        payload.mode === 'update' ||
+        (payload.mode !== 'create' &&
+          (current.transactions.length > 0 ||
+            current.whatIfItems.length > 0 ||
+            (current.savedPlans ?? []).length > 0 ||
+            (current.accounts ?? []).length > 1));
+
+      const nextAccounts = shouldPreserveExisting
+        ? ensureSyncedAccounts(current.accounts, roundedStart)
+        : [makeDefaultPrimaryChecking(roundedStart)];
+
       const nextState: FullAppState = {
         settings: {
+          ...current.settings,
           startingBalance: roundedStart,
           balanceAsOfDate: todayIso(),
           safetyBuffer: Math.max(0, Math.round(payload.safetyBuffer * 100) / 100),
-          horizonDays: state.settings.horizonDays,
-          currency: state.settings.currency,
+          horizonDays: current.settings.horizonDays,
+          currency: current.settings.currency,
           activePersona: null,
-          theme: state.settings.theme,
+          theme: current.settings.theme,
           weeklyVariableSpend: Math.max(
             0,
             Math.round((payload.weeklyVariableSpend ?? 0) * 100) / 100,
           ),
         },
-        transactions: [],
+        transactions: shouldPreserveExisting ? current.transactions : [],
         recurringRules: payload.recurringRules,
-        whatIfItems: [],
-        priceHikes: [],
-        savedPlans: [],
-        accounts: [makeDefaultPrimaryChecking(roundedStart)],
+        whatIfItems: shouldPreserveExisting ? current.whatIfItems : [],
+        priceHikes: shouldPreserveExisting ? current.priceHikes : [],
+        savedPlans: shouldPreserveExisting ? (current.savedPlans ?? []) : [],
+        accounts: nextAccounts,
       };
       setState(nextState);
-      setComparedPlanIds([]);
+      if (!shouldPreserveExisting) {
+        setComparedPlanIds([]);
+      }
       try {
         await storeRef.current?.replaceAllData(nextState);
       } catch (err) {
@@ -563,18 +623,86 @@ export function useTideLine() {
       const incomeCount = payload.recurringRules.filter((r) => r.amount > 0).length;
       const billCount = payload.recurringRules.filter((r) => r.amount < 0).length;
       addToast(
-        'Your personal forecast is live!',
-        `Configured ${incomeCount} income stream${incomeCount === 1 ? '' : 's'} and ${billCount} recurring bill${billCount === 1 ? '' : 's'} in local SQLite.`,
+        shouldPreserveExisting ? 'Money plan updated!' : 'Your personal forecast is live!',
+        `Tracking ${incomeCount} income stream${incomeCount === 1 ? '' : 's'} and ${billCount} recurring bill${billCount === 1 ? '' : 's'} privately on this device.`,
         'success',
       );
     },
-    [
-      state.settings.horizonDays,
-      state.settings.currency,
-      state.settings.theme,
-      recordUndoPoint,
-      addToast,
-    ],
+    [recordUndoPoint, addToast],
+  );
+
+  const logManualTransaction = useCallback(
+    async (input: ManualTransactionInput) => {
+      const absAmt = Math.abs(input.amount);
+      if (!Number.isFinite(absAmt) || absAmt <= 0) return;
+
+      recordUndoPoint();
+      const signedAmount =
+        Math.round((input.isIncome ? absAmt : -absAmt) * 100) / 100;
+      const txDate = input.date || todayIso();
+      const merchant =
+        input.merchant.trim() ||
+        (input.isIncome ? 'Logged Income' : `${input.category} Spend`);
+      const uniqueSalt = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const baseFingerprint = computeTransactionFingerprint({
+        date: txDate,
+        amount: signedAmount,
+        merchant,
+        rawDescription: merchant,
+      });
+
+      const tx: Transaction = {
+        id: `tx-manual-${uniqueSalt}`,
+        date: txDate,
+        amount: signedAmount,
+        rawDescription: merchant,
+        merchant,
+        category: input.category || (input.isIncome ? 'Income' : 'Other'),
+        accountId: 'checking-main',
+        fingerprint: `${baseFingerprint}|manual-${uniqueSalt}`,
+        source: 'manual',
+      };
+
+      const current = stateRef.current;
+      const nextBalance =
+        Math.round((current.settings.startingBalance + signedAmount) * 100) / 100;
+      const nextSettings: AppSettings = {
+        ...current.settings,
+        startingBalance: nextBalance,
+        activePersona: null,
+      };
+      const nextTransactions = [tx, ...current.transactions].sort((a, b) =>
+        b.date.localeCompare(a.date),
+      );
+      const nextAccounts = ensureSyncedAccounts(current.accounts, nextBalance);
+
+      const nextState: FullAppState = {
+        ...current,
+        settings: nextSettings,
+        transactions: nextTransactions,
+        accounts: nextAccounts,
+      };
+      setState(nextState);
+      try {
+        await storeRef.current?.replaceAllData(nextState);
+      } catch (err) {
+        console.error('Failed to persist manual transaction:', err);
+      }
+
+      const formatted = `$${absAmt.toLocaleString('en-US', {
+        minimumFractionDigits: absAmt % 1 === 0 ? 0 : 2,
+        maximumFractionDigits: 2,
+      })}`;
+      addToast(
+        input.isIncome ? `Logged +${formatted} income` : `Logged ${formatted} spend`,
+        `${merchant} · Checking updated to $${nextBalance.toLocaleString('en-US', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`,
+        'success',
+      );
+    },
+    [recordUndoPoint, addToast],
   );
 
   const upsertAccount = useCallback(
@@ -901,30 +1029,78 @@ export function useTideLine() {
   );
 
   const reconcileBalance = useCallback(
-    (actualBalance: number, expectedBalance: number) => {
+    (
+      actualBalance: number,
+      expectedBalance: number,
+      options?: ReconcileOptions,
+    ) => {
+      recordUndoPoint();
       const roundedActual = Math.round(actualBalance * 100) / 100;
       const variance = Math.round((roundedActual - expectedBalance) * 100) / 100;
       const today = todayIso();
-      updateSettings({
+      const current = stateRef.current;
+
+      const bump =
+        options?.bumpWeeklySpend && options.bumpWeeklySpend > 0
+          ? Math.round(options.bumpWeeklySpend)
+          : 0;
+      const nextWeeklySpend =
+        Math.round(((current.settings.weeklyVariableSpend ?? 0) + bump) * 100) / 100;
+
+      let nextTransactions = current.transactions;
+      if (options?.logDifferenceAsSpend && variance < -0.01) {
+        const diffAmt = Math.round(variance * 100) / 100;
+        const salt = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const tx: Transaction = {
+          id: `tx-checkin-${salt}`,
+          date: today,
+          amount: diffAmt,
+          rawDescription: 'Balance Check-In Adjustment',
+          merchant: 'Unlogged Everyday Spend',
+          category: 'Other',
+          accountId: 'checking-main',
+          fingerprint: `checkin|${today}|${Math.round(diffAmt * 100)}|${salt}`,
+          source: 'manual',
+        };
+        nextTransactions = [tx, ...current.transactions];
+      }
+
+      const nextSettings: AppSettings = {
+        ...current.settings,
         startingBalance: roundedActual,
         balanceAsOfDate: today,
         lastReconciledAt: today,
         lastReconciledVariance: variance,
+        weeklyVariableSpend: nextWeeklySpend,
+        activePersona: null,
+      };
+      const nextState: FullAppState = {
+        ...current,
+        settings: nextSettings,
+        transactions: nextTransactions,
+        accounts: ensureSyncedAccounts(current.accounts, roundedActual),
+      };
+      setState(nextState);
+      void storeRef.current?.replaceAllData(nextState).catch((err) => {
+        console.error('Failed to persist balance check-in:', err);
       });
+
       const sign = variance >= 0 ? '+' : '-';
       const absStr = `$${Math.abs(variance).toLocaleString('en-US', {
         minimumFractionDigits: 0,
         maximumFractionDigits: 2,
       })}`;
+      const extraNote =
+        bump > 0 ? ` · Weekly spend adjusted +$${bump}/wk.` : '';
       addToast(
-        'Checking balance synced for today',
+        'Checking balance updated',
         Math.abs(variance) < 0.01
-          ? 'Spot on — matches your TideLine forecast exactly.'
-          : `${sign}${absStr} ${variance >= 0 ? 'ahead of' : 'behind'} forecast.`,
+          ? 'Right on track with your plan!'
+          : `${sign}${absStr} ${variance >= 0 ? 'ahead of' : 'behind'} plan${extraNote}`,
         variance >= 0 ? 'success' : 'warning',
       );
     },
-    [updateSettings, addToast],
+    [recordUndoPoint, addToast],
   );
 
   const rerunDetection = useCallback(async () => {
@@ -1133,7 +1309,9 @@ export function useTideLine() {
     updateSettings,
     toggleTheme,
     resetToBlank,
+    quickStartWithBalance,
     applyQuickSetup,
+    logManualTransaction,
     upsertAccount,
     deleteAccount,
     upsertRule,

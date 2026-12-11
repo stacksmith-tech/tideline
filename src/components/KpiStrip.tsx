@@ -12,6 +12,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import {
+  diffDaysIso,
+  formatCompactCurrency,
   formatCurrency,
   formatShortDate,
   formatSignedCurrency,
@@ -60,6 +62,12 @@ export function KpiStrip({
   const baselineCrunchDays = points.filter((p) => p.isBaselineCrunch).length;
   const overdraftDays = points.filter((p) => p.isOverdraft).length;
 
+  const daysSinceCheckIn = settings.lastReconciledAt
+    ? diffDaysIso(settings.lastReconciledAt, today)
+    : null;
+  const isCheckInStale =
+    daysSinceCheckIn === null || daysSinceCheckIn >= 3;
+
   const startBalanceEdit = () => {
     setBalanceDraft(String(settings.startingBalance));
     setEditingBalance(true);
@@ -87,16 +95,26 @@ export function KpiStrip({
   };
 
   const isOverdraft = summary.scenarioMinBalance < 0;
-  const isCrunch = !isOverdraft && summary.scenarioMinBalance < summary.safetyBuffer;
+  const isTight = !isOverdraft && summary.scenarioMinBalance < summary.safetyBuffer;
   const safeToSpend = summary.safeToSpendToday;
   const netImpact = summary.netScenarioImpact;
 
+  const lookAheadLabel =
+    settings.horizonDays === 365
+      ? '1 yr'
+      : settings.horizonDays === 180
+        ? '6 mo'
+        : '3 mo';
+
+  const showTightCardOnMobile = summary.crunchDayCount > 0 || activeWhatIfCount > 0;
+  const showImpactCardOnMobile = activeWhatIfCount > 0 || priceHikes.length > 0;
+
   return (
     <section
-      aria-label="Key cash-flow indicators"
+      aria-label="Key money indicators"
       className="grid grid-cols-2 gap-2.5 sm:gap-3.5 lg:grid-cols-4"
     >
-      {/* Card 1 (Hero): Safe to Spend Today + Projected Low */}
+      {/* Card 1 (Hero): Safe to Spend Today + Lowest Point */}
       <div
         onClick={() => onSelectDate?.(summary.scenarioMinDate)}
         role={onSelectDate ? 'button' : undefined}
@@ -112,7 +130,7 @@ export function KpiStrip({
         } ${
           isOverdraft
             ? 'border-rose-200/90 bg-rose-50/45 hover:border-rose-300 dark:border-rose-900/70 dark:bg-rose-950/25'
-            : isCrunch
+            : isTight
               ? 'border-amber-200/90 bg-amber-50/45 hover:border-amber-300 dark:border-amber-900/70 dark:bg-amber-950/25'
               : 'border-teal-200/80 bg-gradient-to-br from-teal-50/55 via-white to-white hover:border-teal-300 dark:border-teal-900/60 dark:from-teal-950/30 dark:via-[#0f1623] dark:to-[#0f1623] dark:hover:border-teal-800'
         }`}
@@ -123,7 +141,7 @@ export function KpiStrip({
           </span>
           {isOverdraft ? (
             <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-500 sm:h-4 sm:w-4" />
-          ) : isCrunch ? (
+          ) : isTight ? (
             <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500 sm:h-4 sm:w-4" />
           ) : (
             <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-teal-600 sm:h-4 sm:w-4 dark:text-teal-400" />
@@ -135,7 +153,7 @@ export function KpiStrip({
             className={`text-xl font-bold tracking-tight tabular-nums sm:text-2xl ${
               isOverdraft
                 ? 'text-rose-600 dark:text-rose-400'
-                : isCrunch
+                : isTight
                   ? 'text-amber-700 dark:text-amber-400'
                   : 'text-teal-700 dark:text-teal-300'
             }`}
@@ -143,19 +161,19 @@ export function KpiStrip({
             {formatCurrency(safeToSpend, currency, { decimals: 0 })}
           </span>
           <span className="hidden text-[11px] font-medium text-slate-500 sm:inline dark:text-slate-400">
-            above {formatCurrency(summary.safetyBuffer, currency, { decimals: 0 })} buffer
+            above {formatCurrency(summary.safetyBuffer, currency, { decimals: 0 })} floor
           </span>
         </div>
 
         <div className="mt-2 flex flex-wrap items-center justify-between gap-1 border-t border-stone-200/60 pt-2 text-[11px] sm:mt-2.5 sm:pt-2.5 sm:text-xs dark:border-slate-800/80">
           <span className="text-slate-500 dark:text-slate-400">
-            Low ({settings.horizonDays}d)
+            Low ({lookAheadLabel})
           </span>
           <span
             className={`font-mono font-semibold tabular-nums ${
               isOverdraft
                 ? 'text-rose-600 dark:text-rose-400'
-                : isCrunch
+                : isTight
                   ? 'text-amber-700 dark:text-amber-400'
                   : 'text-slate-800 dark:text-slate-200'
             }`}
@@ -168,7 +186,7 @@ export function KpiStrip({
         </div>
       </div>
 
-      {/* Card 2: Starting Balance + 5-Second Check-In + Editable Safety Buffer */}
+      {/* Card 2: Checking Balance + Balance Check-In + Editable Comfort Floor */}
       <div className="group rounded-2xl border border-stone-200/80 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-stone-300 sm:p-4 dark:border-slate-800/90 dark:bg-[#0f1623] dark:hover:border-slate-700">
         <div className="flex items-center justify-between gap-1">
           <span className="inline-flex min-w-0 items-center gap-1 truncate text-[11px] font-medium text-slate-500 sm:text-xs dark:text-slate-400">
@@ -178,11 +196,17 @@ export function KpiStrip({
           <button
             type="button"
             onClick={onOpenReconcile}
-            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-stone-200/90 bg-stone-50 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 sm:px-2 sm:text-[11px] dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:border-teal-700 dark:hover:bg-teal-950/60 dark:hover:text-teal-300"
-            title="5-second balance check-in against your bank"
+            className={`inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition sm:px-2 sm:text-[11px] ${
+              isCheckInStale
+                ? 'border-teal-200/90 bg-teal-50/85 text-teal-800 hover:bg-teal-100 dark:border-teal-800/70 dark:bg-teal-950/60 dark:text-teal-300'
+                : 'border-stone-200/90 bg-stone-50 text-slate-700 hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
+            }`}
+            title="Quick balance check-in against your bank"
           >
             <RefreshCw className="h-2.5 w-2.5" />
-            Check-In
+            {isCheckInStale
+              ? `Still ~${formatCompactCurrency(settings.startingBalance, currency)}?`
+              : 'Check-In'}
           </button>
         </div>
 
@@ -198,6 +222,7 @@ export function KpiStrip({
               <span className="text-base font-semibold text-slate-400 sm:text-lg">$</span>
               <input
                 type="number"
+                inputMode="decimal"
                 step="0.01"
                 autoFocus
                 value={balanceDraft}
@@ -214,7 +239,7 @@ export function KpiStrip({
               type="button"
               onClick={startBalanceEdit}
               className="flex min-w-0 items-baseline gap-1 text-left transition hover:text-teal-700 dark:hover:text-teal-400"
-              title="Click to edit starting checking balance"
+              title="Tap to edit checking balance"
             >
               <span className="truncate text-xl font-semibold tracking-tight tabular-nums text-slate-900 sm:text-2xl dark:text-slate-50">
                 {formatCurrency(settings.startingBalance, currency, { decimals: 2 })}
@@ -223,15 +248,8 @@ export function KpiStrip({
             </button>
           )}
 
-          {settings.lastReconciledAt && !editingBalance && (
-            <span
-              className="hidden shrink-0 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-medium text-teal-700 sm:inline-block dark:bg-teal-950/60 dark:text-teal-300"
-              title={
-                settings.lastReconciledVariance !== undefined
-                  ? `Variance at check-in: ${formatSignedCurrency(settings.lastReconciledVariance, currency, { decimals: 2 })}`
-                  : undefined
-              }
-            >
+          {settings.lastReconciledAt && !editingBalance && !isCheckInStale && (
+            <span className="hidden shrink-0 rounded-full bg-teal-50 px-2 py-0.5 text-[10px] font-medium text-teal-700 sm:inline-block dark:bg-teal-950/60 dark:text-teal-300">
               {settings.lastReconciledAt === today
                 ? 'Checked in today'
                 : `Synced ${formatShortDate(settings.lastReconciledAt)}`}
@@ -239,9 +257,11 @@ export function KpiStrip({
           )}
         </div>
 
-        {/* Inline editable Safety Buffer */}
+        {/* Inline editable Comfort Floor */}
         <div className="mt-2 flex items-center justify-between gap-1 border-t border-stone-100 pt-2 text-[11px] sm:mt-2.5 sm:pt-2.5 sm:text-xs dark:border-slate-800/80">
-          <span className="truncate text-slate-500 dark:text-slate-400">Buffer</span>
+          <span className="truncate text-slate-500 dark:text-slate-400">
+            Comfort floor
+          </span>
           {editingBuffer ? (
             <form
               onSubmit={(e) => {
@@ -253,6 +273,7 @@ export function KpiStrip({
               <span className="text-slate-400">$</span>
               <input
                 type="number"
+                inputMode="decimal"
                 step="25"
                 min="0"
                 autoFocus
@@ -262,7 +283,7 @@ export function KpiStrip({
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') setEditingBuffer(false);
                 }}
-                className="w-16 rounded border border-amber-500 bg-stone-50 px-1 py-0.5 text-right text-xs font-semibold tabular-nums text-slate-900 outline-none sm:w-20 sm:px-1.5 dark:bg-slate-900 dark:text-white"
+                className="w-20 rounded border border-amber-500 bg-stone-50 px-1.5 py-0.5 text-right text-xs font-semibold tabular-nums text-slate-900 outline-none dark:bg-slate-900 dark:text-white"
               />
             </form>
           ) : (
@@ -270,7 +291,7 @@ export function KpiStrip({
               type="button"
               onClick={startBufferEdit}
               className="inline-flex shrink-0 items-center gap-1 rounded-md bg-amber-50/80 px-1.5 py-0.5 font-medium tabular-nums text-amber-800 transition hover:bg-amber-100 sm:px-2 dark:bg-amber-950/50 dark:text-amber-300 dark:hover:bg-amber-900/50"
-              title="Click to edit safety buffer threshold (or drag line on chart)"
+              title="Tap to edit your comfort floor (or drag the line on the chart)"
             >
               <span>{formatCurrency(settings.safetyBuffer, currency, { decimals: 0 })}</span>
               <Pencil className="h-2.5 w-2.5 opacity-70" />
@@ -279,20 +300,22 @@ export function KpiStrip({
         </div>
       </div>
 
-      {/* Card 3: Cash-Crunch Status */}
+      {/* Card 3: Tight Days (progressive disclosure on mobile when All Good + 0 active decisions) */}
       <div
         onClick={() => {
           const focusDate = summary.firstOverdraftDate ?? summary.firstCrunchDate;
           if (focusDate && onSelectDate) onSelectDate(focusDate);
         }}
         role={summary.firstCrunchDate && onSelectDate ? 'button' : undefined}
-        className={`rounded-2xl border border-stone-200/80 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-stone-300 sm:p-4 dark:border-slate-800/90 dark:bg-[#0f1623] dark:hover:border-slate-700 ${
+        className={`${
+          showTightCardOnMobile ? 'block' : 'hidden md:block'
+        } rounded-2xl border border-stone-200/80 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-stone-300 sm:p-4 dark:border-slate-800/90 dark:bg-[#0f1623] dark:hover:border-slate-700 ${
           summary.firstCrunchDate && onSelectDate ? 'cursor-pointer' : ''
         }`}
       >
         <div className="flex items-center justify-between gap-1">
           <span className="truncate text-[11px] font-medium text-slate-500 sm:text-xs dark:text-slate-400">
-            Crunch Status
+            Tight Days
           </span>
           {summary.crunchDayCount === 0 ? (
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-teal-500 sm:h-4 sm:w-4" />
@@ -307,10 +330,10 @@ export function KpiStrip({
           {summary.crunchDayCount === 0 ? (
             <>
               <span className="text-xl font-semibold tracking-tight text-teal-700 sm:text-2xl dark:text-teal-400">
-                All Clear
+                All Good
               </span>
               <span className="hidden text-xs text-slate-500 sm:inline dark:text-slate-400">
-                0 crunch days
+                0 tight days
               </span>
             </>
           ) : (
@@ -339,28 +362,34 @@ export function KpiStrip({
         <div className="mt-2 flex items-center justify-between gap-1 border-t border-stone-100 pt-2 text-[11px] sm:mt-2.5 sm:pt-2.5 sm:text-xs dark:border-slate-800/80">
           {overdraftDays > 0 ? (
             <span className="truncate font-medium tabular-nums text-rose-600 dark:text-rose-400">
-              {overdraftDays}d &lt; $0
+              {overdraftDays}d below $0
             </span>
           ) : summary.crunchDayCount > 0 ? (
             <span className="truncate text-amber-700 dark:text-amber-400">
-              &lt; Buffer
+              Below floor
             </span>
           ) : (
             <span className="truncate text-teal-700 dark:text-teal-400">
-              Above buffer
+              Above floor
             </span>
           )}
-          <span className="shrink-0 tabular-nums text-[10px] text-slate-400 sm:text-[11px] dark:text-slate-500">
-            Base: {baselineCrunchDays}d
-          </span>
+          {activeWhatIfCount > 0 && (
+            <span className="shrink-0 tabular-nums text-[10px] text-slate-400 sm:text-[11px] dark:text-slate-500">
+              Current: {baselineCrunchDays}d
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Card 4: Scenario Net Impact + Price Hikes Pill */}
-      <div className="rounded-2xl border border-stone-200/80 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-stone-300 sm:p-4 dark:border-slate-800/90 dark:bg-[#0f1623] dark:hover:border-slate-700">
+      {/* Card 4: Decision Impact + Price Hikes (hidden on mobile when 0 active decisions & 0 hikes) */}
+      <div
+        className={`${
+          showImpactCardOnMobile ? 'block' : 'hidden md:block'
+        } rounded-2xl border border-stone-200/80 bg-white p-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition hover:border-stone-300 sm:p-4 dark:border-slate-800/90 dark:bg-[#0f1623] dark:hover:border-slate-700`}
+      >
         <div className="flex items-center justify-between gap-1">
           <span className="truncate text-[11px] font-medium text-slate-500 sm:text-xs dark:text-slate-400">
-            Net Impact
+            {activeWhatIfCount > 0 ? 'With Changes' : `In ${lookAheadLabel}`}
           </span>
           {netImpact >= 0 ? (
             <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-teal-500 sm:h-4 sm:w-4" />
@@ -370,25 +399,35 @@ export function KpiStrip({
         </div>
 
         <div className="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 sm:mt-2">
-          <span
-            className={`text-xl font-semibold tracking-tight tabular-nums sm:text-2xl ${
-              Math.abs(netImpact) < 0.5
-                ? 'text-slate-900 dark:text-slate-50'
-                : netImpact > 0
-                  ? 'text-teal-700 dark:text-teal-400'
-                  : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {formatSignedCurrency(netImpact, currency, { decimals: 0 })}
-          </span>
-          <span className="hidden text-xs tabular-nums text-slate-500 sm:inline dark:text-slate-400">
-            {activeWhatIfCount} active
-          </span>
+          {activeWhatIfCount > 0 ? (
+            <>
+              <span
+                className={`text-xl font-semibold tracking-tight tabular-nums sm:text-2xl ${
+                  Math.abs(netImpact) < 0.5
+                    ? 'text-slate-900 dark:text-slate-50'
+                    : netImpact > 0
+                      ? 'text-teal-700 dark:text-teal-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                }`}
+              >
+                {formatSignedCurrency(netImpact, currency, { decimals: 0 })}
+              </span>
+              <span className="hidden text-xs tabular-nums text-slate-500 sm:inline dark:text-slate-400">
+                {activeWhatIfCount} active
+              </span>
+            </>
+          ) : (
+            <span className="text-xl font-semibold tracking-tight tabular-nums text-slate-900 sm:text-2xl dark:text-slate-50">
+              {formatCurrency(summary.endScenarioBalance, currency, { decimals: 0 })}
+            </span>
+          )}
         </div>
 
         <div className="mt-2 flex items-center justify-between gap-1 border-t border-stone-100 pt-2 text-[11px] sm:mt-2.5 sm:pt-2.5 sm:text-xs dark:border-slate-800/80">
           <span className="truncate tabular-nums text-slate-500 dark:text-slate-400">
-            End {formatCurrency(summary.endScenarioBalance, currency, { decimals: 0 })}
+            {activeWhatIfCount > 0
+              ? `End ${formatCurrency(summary.endScenarioBalance, currency, { decimals: 0 })}`
+              : 'Projected balance'}
           </span>
 
           {priceHikes.length > 0 ? (

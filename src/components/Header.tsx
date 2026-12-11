@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   CalendarPlus,
+  ChevronDown,
   ClipboardPaste,
   Command,
   Database,
@@ -10,6 +11,7 @@ import {
   Lock,
   Moon,
   MoreHorizontal,
+  Receipt,
   Redo2,
   RotateCcw,
   Share2,
@@ -36,6 +38,7 @@ interface HeaderProps {
   onUndo: () => void;
   onRedo: () => void;
   onOpenAccounts: () => void;
+  onOpenQuickLog: () => void;
   onOpenCommandPalette: () => void;
   onResetWorkspace: () => void;
   onChangeHorizon: (days: HorizonDays) => void;
@@ -48,9 +51,9 @@ interface HeaderProps {
 }
 
 const HORIZONS: Array<{ value: HorizonDays; label: string }> = [
-  { value: 90, label: '90d' },
-  { value: 180, label: '180d' },
-  { value: 365, label: '12m' },
+  { value: 90, label: '3 mo' },
+  { value: 180, label: '6 mo' },
+  { value: 365, label: '1 yr' },
 ];
 
 const BACKEND_LABEL: Record<PersistenceBackend, string> = {
@@ -70,6 +73,7 @@ export function Header({
   onUndo,
   onRedo,
   onOpenAccounts,
+  onOpenQuickLog,
   onOpenCommandPalette,
   onResetWorkspace,
   onChangeHorizon,
@@ -82,6 +86,7 @@ export function Header({
 }: HeaderProps) {
   const [privacyOpen, setPrivacyOpen] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
+  const [confirmResetArmed, setConfirmResetArmed] = useState(false);
   const privacyRef = useRef<HTMLDivElement>(null);
   const mobilePrivacyRef = useRef<HTMLDivElement>(null);
   const pwa = usePwaStatus();
@@ -101,46 +106,59 @@ export function Header({
     return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  useEffect(() => {
+    if (!mobileMoreOpen) {
+      setConfirmResetArmed(false);
+    }
+  }, [mobileMoreOpen]);
+
   const privacyPopoverContent = (
     <div className="absolute left-0 z-50 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-xl border border-stone-200 bg-white p-4 shadow-xl ring-1 ring-slate-900/5 dark:border-slate-700/80 dark:bg-[#131c2e] dark:ring-white/5">
       <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
         <Lock className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-        Zero-Cloud Local-First Architecture
+        Private on This Device
       </div>
       <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-        Your balances, bank imports, and What-If scenarios never leave this browser.
-        No accounts, no Plaid credentials, and zero analytics servers.
+        Your balances, spending, and money plans stay right on this device. No cloud
+        accounts, no bank passwords, and zero tracking servers.
       </p>
-      <div className="mt-3 space-y-2 border-t border-stone-100 pt-2.5 text-[11px] text-slate-600 dark:border-slate-800 dark:text-slate-300">
-        <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-            <Database className="h-3.5 w-3.5" /> Storage Engine
-          </span>
-          <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
-            {BACKEND_LABEL[backend]}
-          </span>
+
+      <details className="group mt-3 border-t border-stone-100 pt-2.5 text-[11px] text-slate-600 dark:border-slate-800 dark:text-slate-300">
+        <summary className="flex cursor-pointer list-none items-center justify-between font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200">
+          <span>Technical details</span>
+          <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-2.5 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+              <Database className="h-3.5 w-3.5" /> Storage Engine
+            </span>
+            <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
+              {BACKEND_LABEL[backend]}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+              <ShieldCheck className="h-3.5 w-3.5" /> Offline Mode
+            </span>
+            <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
+              {!pwa.isOnline
+                ? 'Running Offline'
+                : pwa.swReady
+                  ? 'Offline Ready'
+                  : 'Local Browser'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+              <KeyRound className="h-3.5 w-3.5" /> Backup Encryption
+            </span>
+            <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
+              AES-256-GCM
+            </span>
+          </div>
         </div>
-        <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-            <ShieldCheck className="h-3.5 w-3.5" /> Offline PWA
-          </span>
-          <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
-            {!pwa.isOnline
-              ? 'Running Offline'
-              : pwa.swReady
-                ? 'Offline Ready'
-                : 'Local Browser'}
-          </span>
-        </div>
-        <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-            <KeyRound className="h-3.5 w-3.5" /> Portable Backup
-          </span>
-          <span className="font-mono font-medium text-slate-900 dark:text-slate-100">
-            AES-256-GCM
-          </span>
-        </div>
-      </div>
+      </details>
     </div>
   );
 
@@ -159,7 +177,7 @@ export function Header({
               TideLine
             </span>
 
-            {/* Compact Tappable Local / Offline Status Pill */}
+            {/* Compact Tappable Privacy Status Pill */}
             <div className="relative" ref={mobilePrivacyRef}>
               <button
                 type="button"
@@ -169,7 +187,7 @@ export function Header({
                     ? 'border-amber-300/90 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                     : 'border-teal-200/80 bg-teal-50/85 text-teal-800 dark:border-teal-800/60 dark:bg-teal-950/50 dark:text-teal-300'
                 }`}
-                aria-label="Local-first storage & offline status"
+                aria-label="Privacy and device storage details"
               >
                 {!pwa.isOnline ? (
                   <>
@@ -179,7 +197,7 @@ export function Header({
                 ) : (
                   <>
                     <span className="h-1.5 w-1.5 rounded-full bg-teal-500" />
-                    <span>Local</span>
+                    <span>Private</span>
                   </>
                 )}
               </button>
@@ -196,8 +214,8 @@ export function Header({
               aria-label="Manage accounts"
             >
               <Landmark className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-              <span className="font-mono text-[11px] tabular-nums">
-                {runwayMonths !== null ? `${runwayMonths.toFixed(1)}m` : accountCount}
+              <span className="tabular-nums">
+                {runwayMonths !== null ? `${runwayMonths.toFixed(1)} mo` : 'Accounts'}
               </span>
             </button>
 
@@ -225,7 +243,7 @@ export function Header({
         {/* DESKTOP (md+): SINGLE-ROW 55px WORKSPACE HEADER                  */}
         {/* ================================================================ */}
         <div className="mx-auto hidden max-w-[1440px] flex-wrap items-center justify-between gap-2 px-5 py-2.5 md:flex xl:flex-nowrap xl:gap-2">
-          {/* Brand + Privacy / Offline Badge */}
+          {/* Brand + Privacy Badge */}
           <div className="flex min-w-0 flex-wrap items-center gap-2.5 xl:flex-nowrap">
             <div className="flex shrink-0 items-center gap-2">
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-teal-600 to-sky-600 text-white shadow-xs ring-1 ring-teal-500/20">
@@ -236,7 +254,7 @@ export function Header({
               </span>
             </div>
 
-            {/* Live Privacy / Offline Storage Badge */}
+            {/* Live Privacy Badge */}
             <div className="relative shrink-0" ref={privacyRef}>
               <button
                 type="button"
@@ -246,7 +264,7 @@ export function Header({
                     ? 'border-amber-300/90 bg-amber-50/90 text-amber-800 hover:bg-amber-100/80 dark:border-amber-800/70 dark:bg-amber-950/50 dark:text-amber-300'
                     : 'border-teal-200/80 bg-teal-50/80 text-teal-800 hover:bg-teal-100/80 dark:border-teal-800/60 dark:bg-teal-950/50 dark:text-teal-300 dark:hover:bg-teal-900/50'
                 }`}
-                title="Local-first storage, offline PWA & zero-server privacy details"
+                title="Private on this device · Click for technical details"
               >
                 {!pwa.isOnline ? (
                   <>
@@ -257,13 +275,7 @@ export function Header({
                   <>
                     <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500" />
                     <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
-                    <span className="hidden lg:inline">100% Local ·</span>
-                    <span>{BACKEND_LABEL[backend]}</span>
-                    {pwa.swReady && (
-                      <span className="hidden rounded bg-teal-100/90 px-1 py-0.2 text-[9px] font-semibold text-teal-800 xl:inline dark:bg-teal-900/70 dark:text-teal-200">
-                        Offline Ready
-                      </span>
-                    )}
+                    <span>Private on this device</span>
                   </>
                 )}
               </button>
@@ -272,13 +284,13 @@ export function Header({
             </div>
           </div>
 
-          {/* Right Controls: Horizon, Undo/Redo, ⌘K, Accounts, Theme, Install, Backup, 60s Setup, Paste/Import */}
+          {/* Right Controls: Look Ahead, Undo/Redo, ⌘K, Accounts, Theme, Install, Backup, Setup, Log Spend, Paste/Import */}
           <div className="flex flex-wrap items-center gap-1.5 xl:shrink-0 xl:flex-nowrap">
-            {/* Horizon Segmented Control */}
+            {/* Look Ahead Segmented Control */}
             <div
               className="inline-flex shrink-0 items-center rounded-lg border border-stone-200/90 bg-stone-100/70 p-0.5 dark:border-slate-800 dark:bg-slate-900/90"
               role="group"
-              aria-label="Projection horizon"
+              aria-label="Look ahead window"
             >
               {HORIZONS.map((h) => {
                 const active = horizonDays === h.value;
@@ -306,8 +318,8 @@ export function Header({
                 disabled={!canUndo}
                 onClick={onUndo}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-stone-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-                aria-label="Undo (Ctrl+Z)"
-                title="Undo (⌘Z / Ctrl+Z)"
+                aria-label="Undo"
+                title="Undo"
               >
                 <Undo2 className="h-3.5 w-3.5" />
               </button>
@@ -316,8 +328,8 @@ export function Header({
                 disabled={!canRedo}
                 onClick={onRedo}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-md text-slate-600 transition hover:bg-stone-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-35 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-                aria-label="Redo (Ctrl+Shift+Z)"
-                title="Redo (⇧⌘Z / Ctrl+Y)"
+                aria-label="Redo"
+                title="Redo"
               >
                 <Redo2 className="h-3.5 w-3.5" />
               </button>
@@ -328,25 +340,32 @@ export function Header({
               type="button"
               onClick={onOpenCommandPalette}
               className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2 text-[11px] font-semibold text-slate-600 transition hover:bg-stone-50 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
-              aria-label="Open command palette"
-              title="Command Palette (⌘K / Ctrl+K)"
+              aria-label="Quick menu"
+              title="Quick Menu (⌘K)"
             >
               <Command className="h-3 w-3" />
               <span className="font-mono">K</span>
             </button>
 
-            {/* Accounts & Liquidity Button */}
+            {/* Accounts & Backup Months */}
             <button
               type="button"
               onClick={onOpenAccounts}
               className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-              title="Manage Checking, Savings & Credit accounts"
+              title="Manage Checking, Savings & Credit Cards"
             >
               <Landmark className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
               <span>Accounts</span>
-              <span className="hidden rounded bg-stone-100 px-1 py-0.2 font-mono text-[10px] font-semibold tabular-nums text-slate-600 xl:inline dark:bg-slate-800 dark:text-slate-300">
-                {runwayMonths !== null ? `${runwayMonths.toFixed(1)}m` : accountCount}
-              </span>
+              {runwayMonths !== null && (
+                <span className="hidden rounded bg-stone-100 px-1.5 py-0.2 font-mono text-[10px] font-semibold tabular-nums text-slate-600 2xl:inline dark:bg-slate-800 dark:text-slate-300">
+                  {runwayMonths.toFixed(1)} mo
+                </span>
+              )}
+              {runwayMonths === null && accountCount > 0 && (
+                <span className="hidden rounded bg-stone-100 px-1.5 py-0.2 font-mono text-[10px] font-semibold tabular-nums text-slate-600 2xl:inline dark:bg-slate-800 dark:text-slate-300">
+                  {accountCount}
+                </span>
+              )}
             </button>
 
             {/* Theme Toggle */}
@@ -360,12 +379,12 @@ export function Header({
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
 
-            {/* Subtle PWA Install button when browser offers install */}
+            {/* Subtle PWA Install button */}
             {pwa.canInstall && (
               <button
                 type="button"
                 onClick={() => void pwa.promptInstall()}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-200/90 bg-sky-50/90 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-sky-800 transition hover:bg-sky-100 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-200/90 bg-sky-50/90 px-2 py-1.5 text-xs font-semibold whitespace-nowrap text-sky-800 transition hover:bg-sky-100 dark:border-sky-800/80 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>Install</span>
@@ -376,29 +395,40 @@ export function Header({
             <button
               type="button"
               onClick={onOpenBackup}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
               aria-label="Encrypted Backup"
               title="Encrypted Backup & Restore"
             >
               <KeyRound className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" />
-              <span className="hidden lg:inline">Backup</span>
+              <span className="hidden xl:inline">Backup</span>
             </button>
 
             {/* 60-Second Guided Setup Button */}
             <button
               type="button"
               onClick={onOpenQuickSetup}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-teal-200/90 bg-teal-50/90 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-teal-800 transition hover:bg-teal-100 dark:border-teal-800/80 dark:bg-teal-950/60 dark:text-teal-300 dark:hover:bg-teal-900/60"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-200/90 bg-white px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-slate-700 transition hover:bg-stone-50 dark:border-slate-700/80 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              title="Edit your balance, paycheck, and regular bills"
             >
               <Wand2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-              <span>60s Setup</span>
+              <span>Setup</span>
+            </button>
+
+            {/* + Log Spend Quick Action */}
+            <button
+              type="button"
+              onClick={onOpenQuickLog}
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-teal-200/90 bg-teal-50/90 px-2.5 py-1.5 text-xs font-semibold whitespace-nowrap text-teal-800 transition hover:bg-teal-100 dark:border-teal-800/80 dark:bg-teal-950/60 dark:text-teal-300 dark:hover:bg-teal-900/60"
+            >
+              <Receipt className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+              <span>Log Spend</span>
             </button>
 
             {/* Primary Paste / Import Button */}
             <button
               type="button"
               onClick={onOpenImport}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-xs transition hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-500"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-white shadow-xs transition hover:bg-slate-800 dark:bg-teal-600 dark:hover:bg-teal-500"
             >
               <ClipboardPaste className="h-3.5 w-3.5" />
               <span>Paste / Import</span>
@@ -427,10 +457,10 @@ export function Header({
             <div className="flex items-center justify-between px-1 pb-3">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-50">
-                  Workspace &amp; Tools
+                  Menu &amp; Settings
                 </h2>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  {BACKEND_LABEL[backend]} · {pwa.swReady ? 'Offline Ready' : '100% Local'}
+                  Private on this device · {pwa.swReady ? 'Works offline' : 'No cloud account'}
                 </p>
               </div>
               <button
@@ -444,10 +474,10 @@ export function Header({
             </div>
 
             <div className="space-y-4">
-              {/* Forecast Horizon */}
+              {/* Look Ahead */}
               <div>
                 <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Forecast Horizon
+                  Look Ahead
                 </div>
                 <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-stone-100 p-1 dark:bg-slate-900">
                   {HORIZONS.map((h) => {
@@ -535,7 +565,7 @@ export function Header({
                     className="flex min-h-[44px] items-center gap-2 rounded-xl border border-stone-200/90 bg-stone-50/80 px-3 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-200"
                   >
                     <CalendarPlus className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" />
-                    Export .ics
+                    Add Bills to Cal
                   </button>
                   <button
                     type="button"
@@ -565,18 +595,29 @@ export function Header({
                 )}
               </div>
 
-              {/* Reset Workspace */}
+              {/* 2-Tap Confirmed Reset Workspace */}
               <div className="border-t border-stone-100 pt-3 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => {
-                    onResetWorkspace();
+                    if (!confirmResetArmed) {
+                      setConfirmResetArmed(true);
+                      return;
+                    }
+                    setConfirmResetArmed(false);
                     setMobileMoreOpen(false);
+                    onResetWorkspace();
                   }}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-rose-200/80 bg-rose-50/60 px-3 text-xs font-semibold text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-300"
+                  className={`flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border px-3 text-xs font-semibold transition ${
+                    confirmResetArmed
+                      ? 'border-rose-500 bg-rose-600 text-white'
+                      : 'border-rose-200/80 bg-rose-50/60 text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/35 dark:text-rose-300'
+                  }`}
                 >
                   <RotateCcw className="h-4 w-4" />
-                  Reset Workspace &amp; Start Fresh
+                  {confirmResetArmed
+                    ? 'Tap again to erase everything'
+                    : 'Reset Workspace & Start Fresh'}
                 </button>
               </div>
             </div>

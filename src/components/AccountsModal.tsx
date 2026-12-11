@@ -168,7 +168,7 @@ export function AccountsModal({
         <div className="grid grid-cols-2 gap-2.5 border-b border-stone-100 bg-stone-50/75 px-5 py-3.5 sm:grid-cols-4 sm:px-6 dark:border-slate-800 dark:bg-slate-900/50">
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Net Liquid Cash
+              Cash Minus Cards
             </div>
             <div
               className={`mt-0.5 font-mono text-base font-bold tabular-nums ${
@@ -182,7 +182,7 @@ export function AccountsModal({
           </div>
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Emergency Runway
+              Months of Backup
             </div>
             <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-slate-900 dark:text-white">
               {insights.emergencyRunwayMonths !== null
@@ -290,6 +290,7 @@ export function AccountsModal({
                         <span className="text-xs text-slate-400">$</span>
                         <input
                           type="number"
+                          inputMode="decimal"
                           step="0.01"
                           autoFocus
                           value={balanceDraft}
@@ -446,6 +447,7 @@ export function AccountsModal({
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     required
                     placeholder="2500"
@@ -463,6 +465,7 @@ export function AccountsModal({
                   </label>
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.05"
                     min="0"
                     max="20"
@@ -481,6 +484,7 @@ export function AccountsModal({
                     </label>
                     <input
                       type="number"
+                      inputMode="decimal"
                       step="0.1"
                       min="0"
                       max="45"
@@ -495,6 +499,7 @@ export function AccountsModal({
                     </label>
                     <input
                       type="number"
+                      inputMode="decimal"
                       step="100"
                       min="100"
                       value={newLimit}
@@ -508,6 +513,7 @@ export function AccountsModal({
                     </label>
                     <input
                       type="number"
+                      inputMode="numeric"
                       min="1"
                       max="28"
                       value={newDueDay}

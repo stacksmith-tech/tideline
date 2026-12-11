@@ -12,7 +12,7 @@ import type {
   AffordabilityResult,
   AppSettings,
   BackupEnvelope,
-  CalendarIcsOptions,
+  CalendarIcsOptions as BaseCalendarIcsOptions,
   CsvColumnMapping,
   DebtPayoffSummary,
   FinancialInsights,
@@ -30,6 +30,21 @@ import type {
   VariableSpendEstimate,
   WhatIfItem,
 } from './domain';
+
+export interface CalendarIcsOptions extends BaseCalendarIcsOptions {
+  /** Emit a recurring Sunday 2-minute balance check-in reminder (default true). */
+  includeWeeklyCheckIn?: boolean;
+  /** Optional TideLine app URL included in the weekly check-in reminder. */
+  appUrl?: string;
+}
+
+export interface WeekAheadSummary {
+  nextPayday: { title: string; date: IsoDate; amount: number } | null;
+  billsDueCount: number;
+  billsDueTotal: number;
+  tightDaysThisWeek: number;
+  safeToSpendToday: number;
+}
 
 /* -------------------------------------------------------------------------- */
 /*  Ingest module (`src/ingest/index.ts`)                                     */
@@ -134,6 +149,7 @@ export interface EngineModuleContract {
     year: number,
     month: number,
   ): MonthlyCalendarGrid;
+  summarizeWeekAhead(simulation: SimulationResult): WeekAheadSummary;
 }
 
 /* -------------------------------------------------------------------------- */

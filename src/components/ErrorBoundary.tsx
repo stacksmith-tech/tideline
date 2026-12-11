@@ -61,7 +61,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
             <div>
               <h1 className="text-base font-semibold">TideLine hit a snag</h1>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Your local SQLite data is safe on this device.
+                Your saved money plan is safe on this device.
               </p>
             </div>
           </div>

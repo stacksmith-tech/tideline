@@ -3,11 +3,11 @@
  */
 
 import type {
-  CalendarIcsOptions,
   IsoDate,
   SimulationResult,
 } from '../types/domain';
-import { addDays } from './dates';
+import type { CalendarIcsOptions } from '../types/contracts';
+import { addDays, parseIsoUtc } from './dates';
 
 const CRLF = '\r\n';
 
@@ -46,6 +46,8 @@ export function generateCalendarIcs(
 ): string {
   const includeBills = options.includeBills ?? true;
   const includeCrunchAlerts = options.includeCrunchAlerts ?? true;
+  const includeWeeklyCheckIn = options.includeWeeklyCheckIn ?? true;
+  const appUrl = options.appUrl?.trim() || undefined;
   const calendarName = options.calendarName ?? 'TideLine Cash-Flow Forecast';
   const maxDays = Math.max(0, Math.round(options.maxDays ?? simulation.summary.horizonDays));
 
@@ -192,6 +194,40 @@ export function generateCalendarIcs(
         inCrunchStreak = true;
       }
     }
+  }
+
+  // 3. Weekly Sunday 2-Min Balance Check-In recurring reminder
+  if (includeWeeklyCheckIn) {
+    const startDt = parseIsoUtc(simulation.summary.startDate);
+    const dow = startDt.getUTCDay(); // 0 = Sunday .. 6 = Saturday
+    const daysUntilSunday = dow === 0 ? 0 : 7 - dow;
+    const firstSunday = addDays(simulation.summary.startDate, daysUntilSunday);
+    const dtStart = toIcsDate(firstSunday);
+    const dtEnd = toIcsDate(addDays(firstSunday, 1));
+    const summary = 'TideLine: 2-Min Balance Check-In';
+    const descriptionLines = [
+      'Take 2 minutes to sync your checking balance and preview your upcoming week in TideLine.',
+      appUrl ? `Open TideLine: ${appUrl}` : null,
+    ].filter((l): l is string => l !== null);
+
+    lines.push(
+      'BEGIN:VEVENT',
+      'UID:tideline-weekly-checkin@tideline.local',
+      `DTSTAMP:${dtStamp}`,
+      `DTSTART;VALUE=DATE:${dtStart}`,
+      `DTEND;VALUE=DATE:${dtEnd}`,
+      'RRULE:FREQ=WEEKLY;BYDAY=SU',
+      `SUMMARY:${escapeIcsText(summary)}`,
+      `DESCRIPTION:${escapeIcsText(descriptionLines.join('\n'))}`,
+      ...(appUrl ? [`URL:${appUrl}`] : []),
+      'TRANSP:TRANSPARENT',
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'TRIGGER:PT9H',
+      `DESCRIPTION:${escapeIcsText(summary)}`,
+      'END:VALARM',
+      'END:VEVENT',
+    );
   }
 
   lines.push('END:VCALENDAR');

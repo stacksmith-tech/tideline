@@ -66,10 +66,10 @@ export function InsightsPanel({
     <div className="space-y-5">
       {/* Top 4 Financial Health Metrics */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {/* Emergency Runway */}
+        {/* Months of Backup */}
         <div className="rounded-xl border border-stone-200/80 bg-stone-50/55 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-            <span>Emergency Runway</span>
+            <span>Months of Backup</span>
             <ShieldAlert
               className={`h-3.5 w-3.5 ${
                 runwayTone === 'teal'
@@ -109,10 +109,10 @@ export function InsightsPanel({
           </div>
         </div>
 
-        {/* Net Liquid Cash */}
+        {/* Cash Minus Cards */}
         <div className="rounded-xl border border-stone-200/80 bg-stone-50/55 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-            <span>Net Liquid Cash</span>
+            <span>Cash Minus Cards</span>
             <button
               type="button"
               onClick={onOpenAccounts}
@@ -164,10 +164,10 @@ export function InsightsPanel({
           </div>
         </div>
 
-        {/* Projected Savings Interest */}
+        {/* Yearly Interest */}
         <div className="rounded-xl border border-stone-200/80 bg-stone-50/55 p-3.5 dark:border-slate-800 dark:bg-slate-900/50">
           <div className="flex items-center justify-between text-xs font-medium text-slate-500 dark:text-slate-400">
-            <span>Projected Savings Yield</span>
+            <span>Yearly Interest</span>
             <PiggyBank className="h-3.5 w-3.5 text-sky-500" />
           </div>
           <div className="mt-1.5 font-mono text-xl font-bold tabular-nums text-sky-700 dark:text-sky-400">
@@ -279,7 +279,7 @@ export function InsightsPanel({
               90-Day Spending Breakdown
             </h3>
             <span className="text-[11px] tabular-nums text-slate-400">
-              Fixed {formatCurrency(insights.monthlyFixedBills, currency, { decimals: 0 })}/mo · Var{' '}
+              Bills {formatCurrency(insights.monthlyFixedBills, currency, { decimals: 0 })}/mo · Everyday{' '}
               {formatCurrency(insights.monthlyVariableBurn, currency, { decimals: 0 })}/mo
             </span>
           </div>
@@ -346,7 +346,7 @@ export function InsightsPanel({
                                 : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                             }`}
                           >
-                            {cat.isFixed ? 'Fixed' : 'Variable'}
+                            {cat.isFixed ? 'Fixed Bill' : 'Everyday Spend'}
                           </span>
                         </div>
                         <div className="shrink-0 font-mono text-xs tabular-nums">

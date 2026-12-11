@@ -172,7 +172,7 @@ export function ShareCardModal({
           : formatCurrency(summary.safeToSpendToday, currency, { decimals: 0 }),
         sub: privacyMode
           ? summary.safeToSpendToday > 0
-            ? 'Above safety buffer'
+            ? 'Above comfort floor'
             : 'Buffer threshold active'
           : `Above ${formatCurrency(summary.safetyBuffer, currency, { decimals: 0 })} buffer`,
         color:
@@ -201,7 +201,7 @@ export function ShareCardModal({
             : `${summary.crunchDayCount} Crunch Day${summary.crunchDayCount === 1 ? '' : 's'}`,
         sub:
           summary.crunchDayCount === 0
-            ? 'Zero dips below safety buffer'
+            ? 'Zero dips below comfort floor'
             : `First dip on ${formatShortDate(summary.firstCrunchDate ?? summary.scenarioMinDate)}`,
         color:
           summary.crunchDayCount === 0

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   ClipboardPaste,
   Eraser,
   Lock,
@@ -70,6 +71,7 @@ export function ImportModal({
   const [pastedText, setPastedText] = useState('');
   const [pasteInvertSign, setPasteInvertSign] = useState(false);
   const [treatUnsignedAsExpense, setTreatUnsignedAsExpense] = useState(true);
+  const [showSignOptions, setShowSignOptions] = useState(false);
 
   // File upload tab state
   const [draggingOver, setDraggingOver] = useState(false);
@@ -308,7 +310,7 @@ export function ImportModal({
               }`}
             >
               <Upload className="h-3.5 w-3.5" />
-              <span>Upload CSV / OFX</span>
+              <span>Bank Statement File</span>
             </button>
           </div>
         </div>
@@ -340,11 +342,12 @@ export function ImportModal({
                     2
                   </span>
                   <span className="text-slate-700 dark:text-slate-200">
-                    Highlight &amp; copy recent transactions (
-                    <kbd className="rounded bg-white/80 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-                      Ctrl+C
-                    </kbd>
-                    )
+                    <span className="hidden sm:inline">
+                      Highlight &amp; copy recent activity from your bank page
+                    </span>
+                    <span className="sm:hidden">
+                      Copy activity from your bank webpage or screenshot with iPhone Live Text
+                    </span>
                   </span>
                 </div>
                 <div className="flex items-start gap-2">
@@ -398,9 +401,38 @@ export function ImportModal({
                   className="w-full rounded-xl border border-stone-200/90 bg-stone-50/70 p-3 font-mono text-xs leading-relaxed text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-teal-500 focus:bg-white focus:ring-2 focus:ring-teal-500/15 dark:border-slate-700/80 dark:bg-slate-900/80 dark:text-slate-100 dark:placeholder:text-slate-500"
                 />
 
-                {/* Live Sign Controls */}
+                {/* Collapsible "Amounts look backwards?" sign controls */}
                 <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 dark:text-slate-300">
-                  <div className="flex flex-wrap items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowSignOptions((v) => !v)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                  >
+                    <span>Amounts look backwards?</span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 transition-transform ${
+                        showSignOptions ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {pastePreview && pastePreview.detectedLayout !== 'empty' && (
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-full border border-teal-200/80 bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 dark:border-teal-800/70 dark:bg-teal-950/60 dark:text-teal-300">
+                        {LAYOUT_LABELS[pastePreview.detectedLayout]}
+                      </span>
+                      {pastePreview.ignoredLineCount > 0 && (
+                        <span className="text-[11px] tabular-nums text-slate-400">
+                          {pastePreview.ignoredLineCount} extra line
+                          {pastePreview.ignoredLineCount === 1 ? '' : 's'} skipped
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {showSignOptions && (
+                  <div className="mt-2 flex flex-wrap items-center gap-4 rounded-xl border border-stone-200/80 bg-stone-50/70 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-300">
                     <label className="inline-flex cursor-pointer items-center gap-1.5">
                       <input
                         type="checkbox"
@@ -419,24 +451,10 @@ export function ImportModal({
                         }
                         className="rounded border-stone-300 text-teal-600 focus:ring-teal-500"
                       />
-                      <span>Treat unsigned as expenses</span>
+                      <span>Treat unmarked amounts as spending</span>
                     </label>
                   </div>
-
-                  {pastePreview && pastePreview.detectedLayout !== 'empty' && (
-                    <div className="flex items-center gap-2">
-                      <span className="rounded-full border border-teal-200/80 bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800 dark:border-teal-800/70 dark:bg-teal-950/60 dark:text-teal-300">
-                        {LAYOUT_LABELS[pastePreview.detectedLayout]}
-                      </span>
-                      {pastePreview.ignoredLineCount > 0 && (
-                        <span className="text-[11px] tabular-nums text-slate-400">
-                          {pastePreview.ignoredLineCount} header/noise line
-                          {pastePreview.ignoredLineCount === 1 ? '' : 's'} skipped
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </div>
+                )}
               </div>
 
               {/* Live Parsed Paste Preview */}
@@ -818,7 +836,7 @@ export function ImportModal({
                   <div>
                     <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400">
                       <span>Live Preview (first 5 parsed rows)</span>
-                      <span>Status checked against local SQLite fingerprints</span>
+                      <span>Duplicates automatically skipped</span>
                     </div>
                     <div className="overflow-x-auto rounded-xl border border-stone-200/80 dark:border-slate-800">
                       <table className="w-full border-collapse text-left text-xs">
@@ -921,6 +939,7 @@ export function ImportModal({
                 {updateBalance && (
                   <input
                     type="number"
+                    inputMode="decimal"
                     step="0.01"
                     value={balanceInput}
                     onChange={(e) => setBalanceInput(e.target.value)}

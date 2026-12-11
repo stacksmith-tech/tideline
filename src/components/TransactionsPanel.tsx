@@ -147,7 +147,7 @@ export function TransactionsPanel({
             <strong className="font-semibold text-slate-800 dark:text-slate-200">
               {filtered.length}
             </strong>{' '}
-            txns
+            {filtered.length === 1 ? 'item' : 'items'}
           </span>
           <span className="text-teal-700 dark:text-teal-400">
             +{formatCurrencyExact(totals.inflows, currency)}
@@ -176,8 +176,8 @@ export function TransactionsPanel({
                 <td colSpan={5} className="py-12 text-center">
                   <p className="text-xs text-slate-500 dark:text-slate-400">
                     {transactions.length === 0
-                      ? 'No transactions stored in local SQLite yet.'
-                      : 'No transactions match your current filters.'}
+                      ? 'No logged spending or imported activity yet.'
+                      : 'No items match your current filters.'}
                   </p>
                   {transactions.length === 0 && (
                     <button

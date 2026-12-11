@@ -490,10 +490,50 @@ describe('src/engine — generateCalendarIcs (RFC-5545 Export)', () => {
     const billsOnly = generateCalendarIcs(sim, {
       includeBills: true,
       includeCrunchAlerts: false,
+      includeWeeklyCheckIn: false,
       maxDays: 30,
     });
     expect(billsOnly).toContain('Riverside Apts');
     expect(billsOnly).not.toContain('TideLine Cash Crunch');
     expect(billsOnly).not.toContain('TideLine Overdraft Alert');
+    expect(billsOnly).not.toContain('RRULE:FREQ=WEEKLY;BYDAY=SU');
+  });
+
+  it('emits a recurring Sunday 2-Min Balance Check-In VEVENT by default with appUrl and VALARM', () => {
+    // 2026-06-01 is a Monday -> next Sunday is 2026-06-07
+    const sim = runProjection({
+      settings: baseSettings,
+      recurringRules: [],
+      whatIfItems: [],
+    });
+
+    const ics = generateCalendarIcs(sim, {
+      includeBills: false,
+      includeCrunchAlerts: false,
+      appUrl: 'https://tideline.app',
+    });
+
+    expect(ics.includes('\r\n')).toBe(true);
+    expect(ics.replace(/\r\n/g, '').includes('\n')).toBe(false);
+    expect(ics).toContain('UID:tideline-weekly-checkin@tideline.local\r\n');
+    expect(ics).toContain('DTSTART;VALUE=DATE:20260607\r\n');
+    expect(ics).toContain('DTEND;VALUE=DATE:20260608\r\n');
+    expect(ics).toContain('RRULE:FREQ=WEEKLY;BYDAY=SU\r\n');
+    expect(ics).toContain('SUMMARY:TideLine: 2-Min Balance Check-In\r\n');
+    expect(ics).toContain('URL:https://tideline.app\r\n');
+    expect(ics).toContain('Open TideLine: https://tideline.app');
+    expect(ics).toContain('BEGIN:VALARM\r\n');
+
+    // When startDate is already a Sunday (2026-06-07), starts on that same Sunday
+    const sundaySim = runProjection({
+      settings: { ...baseSettings, balanceAsOfDate: '2026-06-07' },
+      recurringRules: [],
+      whatIfItems: [],
+    });
+    const sundayIcs = generateCalendarIcs(sundaySim, {
+      includeBills: false,
+      includeCrunchAlerts: false,
+    });
+    expect(sundayIcs).toContain('DTSTART;VALUE=DATE:20260607\r\n');
   });
 });

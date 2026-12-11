@@ -12,7 +12,10 @@ import type {
   SimulationResult,
   SmartNudge,
 } from '../types/domain';
+import type { WeekAheadSummary } from '../types/contracts';
 import { addDays, periodsPerYear, roundCents } from './dates';
+
+export type { WeekAheadSummary };
 import { computeDebtPayoff } from './debt';
 import { runProjection, shiftRuleDate } from './projection';
 
@@ -568,5 +571,67 @@ export function computeFinancialInsights(
     projectedAnnualSavingsInterest,
     categoryBreakdown,
     smartNudges,
+  };
+}
+
+/**
+ * Summarizes the next 7 days (`dayIndex` 0..6) of a cash-flow projection into a
+ * compact consumer digest (upcoming payday with 0..13 fallback, bills due count
+ * and dollar total, tight days this week, and safe-to-spend today).
+ */
+export function summarizeWeekAhead(simulation: SimulationResult): WeekAheadSummary {
+  const weekPoints = simulation.points.filter(
+    (p) => p.dayIndex >= 0 && p.dayIndex <= 6,
+  );
+
+  let billsDueCount = 0;
+  let billsDueTotal = 0;
+  let tightDaysThisWeek = 0;
+
+  for (const point of weekPoints) {
+    if (point.isCrunch) {
+      tightDaysThisWeek++;
+    }
+    for (const evt of point.events) {
+      if (evt.amount < 0) {
+        billsDueCount++;
+        billsDueTotal += Math.abs(evt.amount);
+      }
+    }
+  }
+
+  // Find earliest upcoming inflow in dayIndex 0..6, falling back to 7..13 so
+  // biweekly paydays are always visible in the digest.
+  const findFirstInflow = (maxDayIndex: number) => {
+    for (const point of simulation.points) {
+      if (point.dayIndex < 0 || point.dayIndex > maxDayIndex) continue;
+      const inflows = point.events.filter((evt) => evt.amount > 0);
+      if (inflows.length === 0) continue;
+
+      // Prefer recurring/income inflow if multiple inflows occur on the same day, then largest amount
+      inflows.sort((a, b) => {
+        const aIncome = a.category === 'Income' || a.sourceType === 'recurring' ? 0 : 1;
+        const bIncome = b.category === 'Income' || b.sourceType === 'recurring' ? 0 : 1;
+        if (aIncome !== bIncome) return aIncome - bIncome;
+        return b.amount - a.amount;
+      });
+      const top = inflows[0];
+      return {
+        title: top.title,
+        date: point.date,
+        amount: roundCents(top.amount),
+      };
+    }
+    return null;
+  };
+
+  const nextPayday = findFirstInflow(6) ?? findFirstInflow(13);
+
+  return {
+    nextPayday,
+    billsDueCount,
+    billsDueTotal: roundCents(billsDueTotal),
+    tightDaysThisWeek,
+    safeToSpendToday: simulation.summary.safeToSpendToday,
   };
 }

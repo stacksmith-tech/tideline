@@ -154,12 +154,12 @@ export function CalendarGrid({
           {grid.crunchDaysInMonth > 0 ? (
             <span className="inline-flex items-center gap-1 rounded-full border border-amber-200/90 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300">
               <AlertTriangle className="h-3 w-3" />
-              {grid.crunchDaysInMonth} crunch day{grid.crunchDaysInMonth === 1 ? '' : 's'}
+              {grid.crunchDaysInMonth} tight day{grid.crunchDaysInMonth === 1 ? '' : 's'}
             </span>
           ) : (
             <span className="inline-flex items-center gap-1 rounded-full border border-teal-200/80 bg-teal-50/70 px-2.5 py-0.5 text-teal-700 dark:border-teal-800/60 dark:bg-teal-950/40 dark:text-teal-300">
               <CheckCircle2 className="h-3 w-3" />
-              All clear
+              All good
             </span>
           )}
         </div>

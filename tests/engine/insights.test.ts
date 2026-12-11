@@ -4,6 +4,7 @@ import {
   computeFinancialInsights,
   runProjection,
   shiftRuleDate,
+  summarizeWeekAhead,
 } from '../../src/engine';
 import { getSamplePersona } from '../../src/data/samples';
 import type { FullAppState } from '../../src/types/domain';
@@ -368,5 +369,136 @@ describe('src/engine — buildMonthlyCalendarGrid', () => {
     expect(jan2027.label).toBe('January 2027');
     expect(jan2027.cells).toHaveLength(42);
     expect(jan2027.cells.filter((c) => c.inMonth)).toHaveLength(31);
+  });
+});
+
+describe('src/engine — summarizeWeekAhead', () => {
+  it('summarizes bills due in 7d, tight days, safeToSpendToday, and payday within 7d', () => {
+    const sim = runProjection({
+      settings: {
+        startingBalance: 2000,
+        balanceAsOfDate: '2026-06-01',
+        safetyBuffer: 700,
+        horizonDays: 90,
+        currency: 'USD',
+        activePersona: null,
+        theme: 'light',
+        weeklyVariableSpend: 0,
+      },
+      recurringRules: [
+        {
+          id: 'r-rent',
+          merchant: 'Riverside Apts',
+          category: 'Housing',
+          amount: -1500,
+          cadence: 'monthly',
+          nextDate: '2026-06-02', // dayIndex 1 -> balance drops to 500 (< 700 buffer!)
+          active: true,
+          confidence: 0.99,
+          isAutoDetected: true,
+        },
+        {
+          id: 'r-sub',
+          merchant: 'Streaming Plus',
+          category: 'Subscriptions',
+          amount: -19.99,
+          cadence: 'monthly',
+          nextDate: '2026-06-04', // dayIndex 3
+          active: true,
+          confidence: 0.99,
+          isAutoDetected: true,
+        },
+        {
+          id: 'r-pay',
+          merchant: 'Acme Payroll',
+          category: 'Income',
+          amount: 2350,
+          cadence: 'biweekly',
+          nextDate: '2026-06-05', // dayIndex 4 -> recovers above buffer!
+          active: true,
+          confidence: 0.99,
+          isAutoDetected: true,
+        },
+        {
+          id: 'r-later',
+          merchant: 'Electric Co',
+          category: 'Utilities',
+          amount: -120,
+          cadence: 'monthly',
+          nextDate: '2026-06-09', // dayIndex 8 (outside 7d window!)
+          active: true,
+          confidence: 0.99,
+          isAutoDetected: true,
+        },
+      ],
+      whatIfItems: [],
+    });
+
+    const digest = summarizeWeekAhead(sim);
+    expect(digest.billsDueCount).toBe(2);
+    expect(digest.billsDueTotal).toBe(1519.99);
+    expect(digest.tightDaysThisWeek).toBe(3); // Jun 2, Jun 3, Jun 4
+    expect(digest.safeToSpendToday).toBe(0);
+    expect(digest.nextPayday).toEqual({
+      title: 'Acme Payroll',
+      date: '2026-06-05',
+      amount: 2350,
+    });
+  });
+
+  it('falls back to days 7..13 for nextPayday when no payday occurs in first 7 days', () => {
+    const sim = runProjection({
+      settings: {
+        startingBalance: 3000,
+        balanceAsOfDate: '2026-06-01',
+        safetyBuffer: 500,
+        horizonDays: 90,
+        currency: 'USD',
+        activePersona: null,
+        theme: 'light',
+        weeklyVariableSpend: 0,
+      },
+      recurringRules: [
+        {
+          id: 'r-pay',
+          merchant: 'Biweekly Salary',
+          category: 'Income',
+          amount: 2400,
+          cadence: 'biweekly',
+          nextDate: '2026-06-12', // dayIndex 11 (in 7..13 fallback!)
+          active: true,
+          confidence: 0.99,
+          isAutoDetected: true,
+        },
+      ],
+      whatIfItems: [],
+    });
+
+    const digest = summarizeWeekAhead(sim);
+    expect(digest.billsDueCount).toBe(0);
+    expect(digest.billsDueTotal).toBe(0);
+    expect(digest.tightDaysThisWeek).toBe(0);
+    expect(digest.safeToSpendToday).toBe(2500);
+    expect(digest.nextPayday).toEqual({
+      title: 'Biweekly Salary',
+      date: '2026-06-12',
+      amount: 2400,
+    });
+
+    // No inflow within 14 days -> nextPayday is null
+    const noPaySim = runProjection({
+      settings: {
+        startingBalance: 1000,
+        balanceAsOfDate: '2026-06-01',
+        safetyBuffer: 200,
+        horizonDays: 90,
+        currency: 'USD',
+        activePersona: null,
+        theme: 'light',
+      },
+      recurringRules: [],
+      whatIfItems: [],
+    });
+    expect(summarizeWeekAhead(noPaySim).nextPayday).toBeNull();
   });
 });
